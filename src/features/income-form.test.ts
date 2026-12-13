@@ -10,9 +10,13 @@ import {
   calculateGKG,
   calculateGacongWeight,
   calculateNetGKP,
+  calculateMaroHarvest,
   isZakatWajib,
   calculateZakatKg,
   isEstimatedGKG,
+  GACONG_BERAT,
+  GRAIN_GKP,
+  GRAIN_GKG,
 } from '../utils/zakat';
 import { isValidGKG } from '../database/incomeService';
 
@@ -130,5 +134,49 @@ describe('isEstimatedGKG', () => {
   it('custom tolerance 0 berhasil mendeteksi deviasi kecil', () => {
     assert.strictEqual(isEstimatedGKG(760.01, 950, 0), false);
     assert.strictEqual(isEstimatedGKG(760, 950, 0), true);
+  });
+});
+
+describe('Alur Maro / Bagi Hasil (Penggarap) & Zakat', () => {
+  it('total sawah di atas nisab, tapi porsi penggarap 50% di bawah nisab → tidak wajib zakat', () => {
+    // 2000 kg GKP * 50% = 1000 kg GKP penggarap → 800 kg GKG (< 866.67 kg nisab)
+    const maro = calculateMaroHarvest({
+      grossWeight: 2000,
+      grainUnit: GRAIN_GKP,
+      gacongType: GACONG_BERAT,
+      gacongInput: 0,
+      sharePercent: 50,
+    });
+    assert.strictEqual(maro.effectiveGKG, 800);
+    assert.strictEqual(isZakatWajib(maro.effectiveGKG), false);
+    assert.strictEqual(calculateZakatKg(maro.effectiveGKG), 0);
+  });
+
+  it('porsi penggarap basis GKP mencapai nisab → wajib zakat 5% dari porsi penggarap', () => {
+    // 2400 kg GKP * 50% = 1200 kg GKP → 960 kg GKG (>= 866.67 kg nisab) → zakat 48 kg
+    const maro = calculateMaroHarvest({
+      grossWeight: 2400,
+      grainUnit: GRAIN_GKP,
+      gacongType: GACONG_BERAT,
+      gacongInput: 0,
+      sharePercent: 50,
+    });
+    assert.strictEqual(maro.effectiveGKG, 960);
+    assert.strictEqual(isZakatWajib(maro.effectiveGKG), true);
+    assert.strictEqual(calculateZakatKg(maro.effectiveGKG), 48);
+  });
+
+  it('porsi penggarap basis GKG mencapai nisab → wajib zakat 5% dari porsi GKG penggarap', () => {
+    const maro = calculateMaroHarvest({
+      grossWeight: 2000,
+      grainUnit: GRAIN_GKG,
+      gacongType: GACONG_BERAT,
+      gacongInput: 0,
+      sharePercent: 50,
+    });
+    assert.strictEqual(maro.gkpWeight, 0);
+    assert.strictEqual(maro.effectiveGKG, 1000);
+    assert.strictEqual(isZakatWajib(maro.effectiveGKG), true);
+    assert.strictEqual(calculateZakatKg(maro.effectiveGKG), 50);
   });
 });

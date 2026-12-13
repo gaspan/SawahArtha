@@ -26,10 +26,31 @@ export async function buildPdfReport(
   }>('SELECT title, category, amount, date FROM expenses WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
 
   const income = await db.getAllAsync<{
+    date: string;
     gkp_weight: number;
     gkg_weight: number;
     gacong_weight: number;
-  }>('SELECT gkp_weight, gkg_weight, gacong_weight FROM income WHERE season_code = ?', [seasonCode]);
+    net_gkp: number;
+    harvest_method: string | null;
+    grain_unit: string | null;
+    gross_weight: number | null;
+    share_percent: number | null;
+    owner_share_weight: number | null;
+  }>(
+    `SELECT
+      date,
+      gkp_weight,
+      gkg_weight,
+      gacong_weight,
+      net_gkp,
+      COALESCE(harvest_method, 'mandiri') AS harvest_method,
+      COALESCE(grain_unit, 'gkp') AS grain_unit,
+      COALESCE(gross_weight, gkp_weight) AS gross_weight,
+      COALESCE(share_percent, 100) AS share_percent,
+      COALESCE(owner_share_weight, 0) AS owner_share_weight
+    FROM income WHERE season_code = ? ORDER BY date ASC`,
+    [seasonCode]
+  );
 
   const sales = await db.getAllAsync<{
     gkg_sold: number;
@@ -138,6 +159,17 @@ export async function buildPdfReport(
       note: a.note,
     })),
     expenses,
+    harvests: income.map((i) => ({
+      date: i.date,
+      harvestMethod: i.harvest_method ?? 'mandiri',
+      grainUnit: i.grain_unit ?? 'gkp',
+      grossWeight: i.gross_weight ?? i.gkp_weight,
+      gacongWeight: i.gacong_weight || 0,
+      sharePercent: i.share_percent ?? 100,
+      ownerShareWeight: i.owner_share_weight ?? 0,
+      netGkp: i.net_gkp,
+      gkgWeight: i.gkg_weight,
+    })),
     sales: sales.map((s) => ({
       gkgSold: s.gkg_sold,
       pricePerKg: s.price_per_kg,

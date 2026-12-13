@@ -36,6 +36,11 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
       gacong_input REAL DEFAULT 0,
       gacong_weight REAL DEFAULT 0,
       net_gkp REAL NOT NULL DEFAULT 0,
+      harvest_method TEXT NOT NULL DEFAULT 'mandiri',
+      grain_unit TEXT NOT NULL DEFAULT 'gkp',
+      gross_weight REAL NOT NULL DEFAULT 0,
+      share_percent REAL NOT NULL DEFAULT 100,
+      owner_share_weight REAL NOT NULL DEFAULT 0,
       price_per_kg REAL DEFAULT 0,
       total_revenue REAL DEFAULT 0,
       season_code TEXT NOT NULL,
@@ -81,6 +86,25 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
 
   // Backfill legacy rows: net_gkp = gross gkp (no gacong recorded)
   await db.execAsync('UPDATE income SET net_gkp = gkp_weight WHERE net_gkp IS NULL');
+
+  // Migrate income table to add maro / bagi hasil columns
+  const maroColumns = [
+    "ALTER TABLE income ADD COLUMN harvest_method TEXT NOT NULL DEFAULT 'mandiri'",
+    "ALTER TABLE income ADD COLUMN grain_unit TEXT NOT NULL DEFAULT 'gkp'",
+    'ALTER TABLE income ADD COLUMN gross_weight REAL NOT NULL DEFAULT 0',
+    'ALTER TABLE income ADD COLUMN share_percent REAL NOT NULL DEFAULT 100',
+    'ALTER TABLE income ADD COLUMN owner_share_weight REAL NOT NULL DEFAULT 0',
+  ];
+  for (const ddl of maroColumns) {
+    try {
+      await db.execAsync(ddl);
+    } catch (error) {
+      // Column already exists
+    }
+  }
+  await db.execAsync(
+    "UPDATE income SET gross_weight = gkp_weight WHERE (gross_weight IS NULL OR (gross_weight = 0 AND gkp_weight > 0)) AND COALESCE(grain_unit, 'gkp') = 'gkp'"
+  );
 
   // Migrate: budgets table (Tier 3A - Anggaran/RAB per kategori)
   await db.execAsync(`

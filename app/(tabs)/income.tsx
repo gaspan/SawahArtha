@@ -81,6 +81,12 @@ export default function IncomeScreen() {
     gacong_input: number;
     gacong_weight: number;
     net_gkp: number;
+    harvest_method: 'mandiri' | 'maro';
+    grain_unit: 'gkp' | 'gkg';
+    gross_weight: number;
+    share_percent: number;
+    owner_share_weight: number;
+    plot_id?: number | null;
   }) => {
     try {
       await addIncome(data);

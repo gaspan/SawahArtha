@@ -18,6 +18,18 @@ export interface PdfDebtRow {
   dueDate: string | null;
 }
 
+export interface PdfHarvestRow {
+  date: string;
+  harvestMethod: string;
+  grainUnit: string;
+  grossWeight: number;
+  gacongWeight: number;
+  sharePercent: number;
+  ownerShareWeight: number;
+  netGkp: number;
+  gkgWeight: number;
+}
+
 export interface PdfReportData {
   seasonCode: string;
   landSizeM2: number;
@@ -46,6 +58,7 @@ export interface PdfReportData {
     note: string | null;
   }>;
   expenses: Array<{ title: string; category: string; amount: number; date: string }>;
+  harvests?: PdfHarvestRow[];
   sales: Array<{
     gkgSold: number;
     pricePerKg: number;
@@ -142,6 +155,22 @@ export function buildReportHtml(data: PdfReportData): string {
     rupiah(s.totalRevenue),
   ]);
 
+  const harvestRows = (data.harvests ?? []).map((h) => {
+    const isMaro = h.harvestMethod === 'maro';
+    const unit = (h.grainUnit || 'gkp').toUpperCase();
+    const methodLabel = isMaro
+      ? `Maro ${(Math.round(h.sharePercent * 10) / 10).toLocaleString('id-ID')}% (${unit})`
+      : 'Panen Sendiri';
+    return [
+      esc(h.date),
+      esc(methodLabel),
+      `${kg(h.grossWeight)} ${esc(unit)}`,
+      h.gacongWeight > 0 ? `${kg(h.gacongWeight)} ${esc(unit)}` : '—',
+      isMaro ? `${kg(h.ownerShareWeight)} ${esc(unit)}` : '—',
+      kg(h.gkgWeight),
+    ];
+  });
+
   return `<!DOCTYPE html>
 <html lang="id">
 <head>
@@ -185,6 +214,8 @@ export function buildReportHtml(data: PdfReportData): string {
 
   <h2>Pengeluaran</h2>
   ${data.expenses.length ? table(['Tanggal', 'Judul', 'Kategori', 'Jumlah'], expenseRows) : '<div class="empty">Tidak ada pengeluaran.</div>'}
+
+  ${data.harvests !== undefined ? `<h2>Riwayat Panen</h2>\n  ${data.harvests.length ? table(['Tanggal', 'Metode', 'Total Panen', 'Gacong', 'Porsi Pemilik', 'Porsi Anda (GKG)'], harvestRows) : '<div class="empty">Tidak ada data panen.</div>'}` : ''}
 
   <h2>Penjualan Gabah</h2>
   ${data.sales.length ? table(['Tanggal', 'Berat', 'Harga/kg', 'Pembeli', 'Total'], saleRows) : '<div class="empty">Tidak ada penjualan.</div>'}

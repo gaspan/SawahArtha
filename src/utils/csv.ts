@@ -2,6 +2,11 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Alert, Platform } from 'react-native';
 import { type SQLiteDatabase } from 'expo-sqlite';
+import {
+  parseLocaleNumber,
+  formatPanenCsvDetail,
+  parsePanenCsvDetail,
+} from './csvPanen';
 
 export function convertToCSV(expenses: any[], incomes: any[], sales?: any[]): string {
   const headers = [
@@ -34,13 +39,14 @@ export function convertToCSV(expenses: any[], incomes: any[], sales?: any[]): st
 
   // Process Incomes (harvest data)
   incomes.forEach((i) => {
-    const detailText = `GKP: ${i.gkp_weight || 0} kg | GKG: ${i.gkg_weight || 0} kg`;
+    const isMaro = i.harvest_method === 'maro';
+    const detailText = formatPanenCsvDetail(i);
     const row = [
       'Panen',
       i.id,
       `"${(i.season_code || '').replace(/"/g, '""')}"`,
       i.date || '',
-      '"Hasil Panen Gabah"',
+      isMaro ? '"Hasil Panen (Maro)"' : '"Hasil Panen Gabah"',
       `"${detailText.replace(/"/g, '""')}"`,
       '',  // no amount column for harvest
       `"${detailText.replace(/"/g, '""')}"`,
@@ -179,26 +185,6 @@ export function parseCSVLine(line: string): string[] {
   return result;
 }
 
-function parseLocaleNumber(str: string): number {
-  if (!str) return 0;
-  const clean = str.replace(/[^\d.,]/g, '');
-  if (clean.includes('.') && clean.includes(',')) {
-    return parseFloat(clean.replace(/\./g, '').replace(/,/g, '.'));
-  }
-  if (clean.includes(',')) {
-    return parseFloat(clean.replace(/,/g, '.'));
-  }
-  if (clean.includes('.')) {
-    const parts = clean.split('.');
-    if (parts[parts.length - 1].length === 3) {
-      return parseFloat(clean.replace(/\./g, ''));
-    } else {
-      return parseFloat(clean);
-    }
-  }
-  return parseFloat(clean) || 0;
-}
-
 export async function importFromCSV(
   db: SQLiteDatabase,
   fileUri: string
@@ -265,21 +251,36 @@ export async function importFromCSV(
           expensesAdded++;
         }
       } else if (type === 'Panen') {
-        const detailText = cols[5] || '';
-        const gkpMatch = detailText.match(/GKP:\s*([0-9.,]+)/i);
-        const gkgMatch = detailText.match(/GKG:\s*([0-9.,]+)/i);
-        const gkpWeight = gkpMatch ? parseLocaleNumber(gkpMatch[1]) : 0;
-        const gkgWeight = gkgMatch ? parseLocaleNumber(gkgMatch[1]) : gkpWeight * 0.85;
+        const parsed = parsePanenCsvDetail(cols[5] || '');
 
         const existing = await db.getFirstAsync<{ id: number }>(
-          'SELECT id FROM income WHERE season_code = ? AND date = ? AND gkp_weight = ? AND gkg_weight = ? LIMIT 1',
-          [seasonCode, date, gkpWeight, gkgWeight]
+          "SELECT id FROM income WHERE season_code = ? AND date = ? AND gkp_weight = ? AND gkg_weight = ? AND COALESCE(harvest_method, 'mandiri') = ? AND COALESCE(share_percent, 100) = ? LIMIT 1",
+          [
+            seasonCode,
+            date,
+            parsed.gkpWeight,
+            parsed.gkgWeight,
+            parsed.harvestMethod,
+            parsed.sharePercent,
+          ]
         );
 
         if (!existing) {
           await db.runAsync(
-            'INSERT INTO income (gkp_weight, gkg_weight, net_gkp, season_code, date) VALUES (?, ?, ?, ?, ?)',
-            [gkpWeight, gkgWeight, gkpWeight, seasonCode, date]
+            'INSERT INTO income (gkp_weight, gkg_weight, gacong_weight, net_gkp, harvest_method, grain_unit, gross_weight, share_percent, owner_share_weight, season_code, date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              parsed.gkpWeight,
+              parsed.gkgWeight,
+              parsed.gacongWeight,
+              parsed.netGkp,
+              parsed.harvestMethod,
+              parsed.grainUnit,
+              parsed.grossWeight,
+              parsed.sharePercent,
+              parsed.ownerShareWeight,
+              seasonCode,
+              date,
+            ]
           );
           incomesAdded++;
         }

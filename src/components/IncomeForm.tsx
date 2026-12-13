@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
 } from 'react-native';
 import {
   SPACING,
@@ -19,13 +18,21 @@ import {
   calculateGKG,
   calculateGacongWeight,
   calculateNetGKP,
+  calculateMaroHarvest,
+  isValidSharePercent,
   isZakatWajib,
   calculateZakatKg,
   resolveGKG,
   GACONG_BERAT,
   GACONG_PEMBAGIAN,
+  HARVEST_MANDIRI,
+  HARVEST_MARO,
+  GRAIN_GKP,
+  GRAIN_GKG,
   getNisabGKG,
   type GacongType,
+  type HarvestMethod,
+  type GrainUnit,
 } from '../utils/zakat';
 import { usePlots } from '../hooks/usePlots';
 import PlotPicker from './PlotPicker';
@@ -38,77 +45,189 @@ interface IncomeFormProps {
     gacong_input: number;
     gacong_weight: number;
     net_gkp: number;
+    harvest_method: HarvestMethod;
+    grain_unit: GrainUnit;
+    gross_weight: number;
+    share_percent: number;
+    owner_share_weight: number;
     plot_id?: number | null;
-  }) => void;
+  }) => void | Promise<void>;
 }
+
+interface RadioOption<T extends string> {
+  value: T;
+  label: string;
+}
+
+function cleanDecimalInput(text: string): string | null {
+  const normalized = text.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+  const parts = normalized.split('.');
+  if (parts.length > 2) return null;
+  return normalized;
+}
+
+function formatKg(value: number): string {
+  return value.toLocaleString('id-ID', { maximumFractionDigits: 1 });
+}
+
+function RadioGroup<T extends string>({
+  options,
+  value,
+  onChange,
+  styles,
+}: {
+  options: RadioOption<T>[];
+  value: T;
+  onChange: (next: T) => void;
+  styles: ReturnType<typeof makeStyles>;
+}) {
+  return (
+    <View style={styles.radioRow}>
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <TouchableOpacity
+            key={opt.value}
+            style={[styles.radioOption, active && styles.radioOptionActive]}
+            onPress={() => onChange(opt.value)}
+            activeOpacity={0.7}
+          >
+            <View style={styles.radioCircle}>
+              {active && <View style={styles.radioDot} />}
+            </View>
+            <Text style={[styles.radioLabel, active && styles.radioLabelActive]}>
+              {opt.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+}
+
+const HARVEST_METHOD_OPTIONS: RadioOption<HarvestMethod>[] = [
+  { value: HARVEST_MANDIRI, label: 'Panen Sendiri' },
+  { value: HARVEST_MARO, label: 'Maro / Bagi Hasil' },
+];
+
+const GRAIN_UNIT_OPTIONS: RadioOption<GrainUnit>[] = [
+  { value: GRAIN_GKP, label: 'GKP (Basah)' },
+  { value: GRAIN_GKG, label: 'GKG (Kering)' },
+];
+
+const GACONG_TYPE_OPTIONS: RadioOption<GacongType>[] = [
+  { value: GACONG_BERAT, label: 'Berat (kg)' },
+  { value: GACONG_PEMBAGIAN, label: 'Pembagian (1/n)' },
+];
 
 export default function IncomeForm({ onSubmit }: IncomeFormProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { plots } = usePlots();
 
-  const [gkpInput, setGkpInput] = useState('');
+  const [harvestMethod, setHarvestMethod] = useState<HarvestMethod>(HARVEST_MANDIRI);
+  const [grainUnit, setGrainUnit] = useState<GrainUnit>(GRAIN_GKP);
+  const [weightInput, setWeightInput] = useState('');
   const [gacongType, setGacongType] = useState<GacongType>(GACONG_BERAT);
   const [gacongInput, setGacongInput] = useState('');
+  const [sharePercentInput, setSharePercentInput] = useState('50');
   const [gkgInput, setGkgInput] = useState('');
   const [selectedPlotId, setSelectedPlotId] = useState<number | null>(null);
 
-  const gkpWeight = useMemo(() => {
-    const parsed = parseFloat(gkpInput);
+  const isMaro = harvestMethod === HARVEST_MARO;
+  const effectiveUnit: GrainUnit = isMaro ? grainUnit : GRAIN_GKP;
+  const unitLabel = effectiveUnit === GRAIN_GKG ? 'GKG' : 'GKP';
+
+  const grossWeight = useMemo(() => {
+    const parsed = parseFloat(weightInput);
     return isNaN(parsed) ? 0 : parsed;
-  }, [gkpInput]);
+  }, [weightInput]);
 
   const gacongValue = useMemo(() => {
     const parsed = parseFloat(gacongInput);
     return isNaN(parsed) ? 0 : parsed;
   }, [gacongInput]);
 
-  const gacongWeight = useMemo(
-    () => calculateGacongWeight(gkpWeight, gacongType, gacongValue),
-    [gkpWeight, gacongType, gacongValue],
-  );
+  const sharePercent = useMemo(() => {
+    const parsed = parseFloat(sharePercentInput);
+    return isNaN(parsed) ? 0 : parsed;
+  }, [sharePercentInput]);
 
-  const netGKP = useMemo(
-    () => calculateNetGKP(gkpWeight, gacongWeight),
-    [gkpWeight, gacongWeight],
-  );
+  const calc = useMemo(() => {
+    if (!isMaro) {
+      const gacongWeight = calculateGacongWeight(grossWeight, gacongType, gacongValue);
+      const netGKP = calculateNetGKP(grossWeight, gacongWeight);
+      const estimatedGKG = calculateGKG(netGKP);
+      const { value: effectiveGKG, isEstimated: gkgIsEstimated } = resolveGKG(estimatedGKG, gkgInput);
+      return {
+        grossWeight,
+        gacongWeight,
+        afterGacongWeight: netGKP,
+        sharePercent: 100,
+        ownerPercent: 0,
+        penggarapShareWeight: netGKP,
+        ownerShareWeight: 0,
+        gkpWeight: grossWeight,
+        netGkp: netGKP,
+        estimatedGKG,
+        effectiveGKG,
+        gkgIsEstimated,
+      };
+    }
 
-  const estimatedGKG = useMemo(() => calculateGKG(netGKP), [netGKP]);
+    return calculateMaroHarvest({
+      grossWeight,
+      grainUnit,
+      gacongType,
+      gacongInput: gacongValue,
+      sharePercent,
+      manualGkgInput: gkgInput,
+    });
+  }, [isMaro, grossWeight, grainUnit, gacongType, gacongValue, sharePercent, gkgInput]);
 
-  const { value: effectiveGKG, isEstimated: gkgIsEstimated } = useMemo(
-    () => resolveGKG(estimatedGKG, gkgInput),
-    [estimatedGKG, gkgInput],
-  );
+  const zakatWajib = useMemo(() => isZakatWajib(calc.effectiveGKG), [calc.effectiveGKG]);
+  const zakatKg = useMemo(() => calculateZakatKg(calc.effectiveGKG), [calc.effectiveGKG]);
 
-  const zakatWajib = useMemo(() => isZakatWajib(effectiveGKG), [effectiveGKG]);
-  const zakatKg = useMemo(() => calculateZakatKg(effectiveGKG), [effectiveGKG]);
+  const sharePercentValid = !isMaro || isValidSharePercent(sharePercent);
+  const gacongExceedsWeight = grossWeight > 0 && calc.afterGacongWeight <= 0;
+  const isValid = grossWeight > 0 && calc.afterGacongWeight > 0 && sharePercentValid;
 
-  const isValid = gkpWeight > 0 && netGKP > 0;
-
-  const handleGkpChange = useCallback((text: string) => {
-    const cleaned = text.replace(/[^0-9.]/g, '');
-    const parts = cleaned.split('.');
-    if (parts.length > 2) return;
-    setGkpInput(cleaned);
+  const handleWeightChange = useCallback((text: string) => {
+    const cleaned = cleanDecimalInput(text);
+    if (cleaned !== null) setWeightInput(cleaned);
   }, []);
 
   const handleGacongInputChange = useCallback((text: string) => {
-    const cleaned = text.replace(/[^0-9.]/g, '');
-    const parts = cleaned.split('.');
-    if (parts.length > 2) return;
-    setGacongInput(cleaned);
+    const cleaned = cleanDecimalInput(text);
+    if (cleaned !== null) setGacongInput(cleaned);
+  }, []);
+
+  const handleSharePercentChange = useCallback((text: string) => {
+    const cleaned = cleanDecimalInput(text);
+    if (cleaned !== null) setSharePercentInput(cleaned);
+  }, []);
+
+  const handleGkgChange = useCallback((text: string) => {
+    const cleaned = cleanDecimalInput(text);
+    if (cleaned !== null) setGkgInput(cleaned);
+  }, []);
+
+  const handleHarvestMethodChange = useCallback((method: HarvestMethod) => {
+    setHarvestMethod(method);
+    setGkgInput('');
+    if (method === HARVEST_MARO && !sharePercentInput) {
+      setSharePercentInput('50');
+    }
+  }, [sharePercentInput]);
+
+  const handleGrainUnitChange = useCallback((unit: GrainUnit) => {
+    setGrainUnit(unit);
+    setGkgInput('');
   }, []);
 
   const handleGacongTypeChange = useCallback((type: GacongType) => {
     setGacongType(type);
     setGacongInput('');
-  }, []);
-
-  const handleGkgChange = useCallback((text: string) => {
-    const cleaned = text.replace(/[^0-9.]/g, '');
-    const parts = cleaned.split('.');
-    if (parts.length > 2) return;
-    setGkgInput(cleaned);
   }, []);
 
   const handleResetGKG = useCallback(() => {
@@ -119,38 +238,79 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
     if (!isValid) return;
 
     onSubmit({
-      gkp_weight: gkpWeight,
-      gkg_weight: effectiveGKG,
+      gkp_weight: calc.gkpWeight,
+      gkg_weight: calc.effectiveGKG,
       gacong_type: gacongType,
       gacong_input: gacongValue,
-      gacong_weight: gacongWeight,
-      net_gkp: netGKP,
+      gacong_weight: calc.gacongWeight,
+      net_gkp: calc.netGkp,
+      harvest_method: harvestMethod,
+      grain_unit: effectiveUnit,
+      gross_weight: grossWeight,
+      share_percent: calc.sharePercent,
+      owner_share_weight: calc.ownerShareWeight,
       plot_id: selectedPlotId,
     });
 
-    setGkpInput('');
+    setWeightInput('');
     setGacongInput('');
     setGkgInput('');
     setSelectedPlotId(null);
+    if (isMaro) {
+      setSharePercentInput('50');
+    }
+  }, [
+    isValid,
+    calc,
+    gacongType,
+    gacongValue,
+    harvestMethod,
+    effectiveUnit,
+    grossWeight,
+    selectedPlotId,
+    isMaro,
+    onSubmit,
+  ]);
 
-    Alert.alert(
-      '✅ Berhasil!',
-      'Data panen berhasil disimpan.',
-      [{ text: 'OK', style: 'default' }],
-    );
-  }, [isValid, gkpWeight, effectiveGKG, gacongType, gacongValue, gacongWeight, netGKP, selectedPlotId, onSubmit]);
+  const showManualGkgField = !isMaro || grainUnit === GRAIN_GKP;
 
   return (
     <View style={styles.container}>
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Berat Gabah Kering Panen (GKP)</Text>
+        <Text style={styles.label}>Metode Panen</Text>
+        <RadioGroup
+          options={HARVEST_METHOD_OPTIONS}
+          value={harvestMethod}
+          onChange={handleHarvestMethodChange}
+          styles={styles}
+        />
+      </View>
+
+      {isMaro && (
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>Jenis Berat Gabah</Text>
+          <RadioGroup
+            options={GRAIN_UNIT_OPTIONS}
+            value={grainUnit}
+            onChange={handleGrainUnitChange}
+            styles={styles}
+          />
+        </View>
+      )}
+
+      <View style={styles.fieldGroup}>
+        <Text style={styles.label}>
+          {isMaro
+            ? `Total Berat Gabah (${unitLabel})`
+            : 'Berat Gabah Kering Panen (GKP)'}
+        </Text>
         <View style={[styles.inputWrapper, styles.unitWrapper]}>
           <TextInput
             style={[styles.input, styles.unitInput]}
             placeholder="0"
             placeholderTextColor={colors.textLight}
-            value={gkpInput}
-            onChangeText={handleGkpChange}
+            value={weightInput}
+            onChangeText={handleWeightChange}
             keyboardType="decimal-pad"
             maxLength={10}
             returnKeyType="done"
@@ -162,33 +322,18 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
       </View>
 
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>Biaya Gacong (Upah Panen)</Text>
-        <View style={styles.radioRow}>
-          <TouchableOpacity
-            style={[styles.radioOption, gacongType === GACONG_BERAT && styles.radioOptionActive]}
-            onPress={() => handleGacongTypeChange(GACONG_BERAT)}
-            activeOpacity={0.7}
-          >
-            <View style={styles.radioCircle}>
-              {gacongType === GACONG_BERAT && <View style={styles.radioDot} />}
-            </View>
-            <Text style={[styles.radioLabel, gacongType === GACONG_BERAT && styles.radioLabelActive]}>
-              Berat (kg)
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.radioOption, gacongType === GACONG_PEMBAGIAN && styles.radioOptionActive]}
-            onPress={() => handleGacongTypeChange(GACONG_PEMBAGIAN)}
-            activeOpacity={0.7}
-          >
-            <View style={styles.radioCircle}>
-              {gacongType === GACONG_PEMBAGIAN && <View style={styles.radioDot} />}
-            </View>
-            <Text style={[styles.radioLabel, gacongType === GACONG_PEMBAGIAN && styles.radioLabelActive]}>
-              Pembagian (1/n)
-            </Text>
-          </TouchableOpacity>
+        <View style={styles.labelRow}>
+          <Text style={[styles.label, styles.labelInline]}>
+            Biaya Gacong (Upah Panen)
+          </Text>
+          {isMaro && <Text style={styles.optionalBadge}>opsional</Text>}
         </View>
+        <RadioGroup
+          options={GACONG_TYPE_OPTIONS}
+          value={gacongType}
+          onChange={handleGacongTypeChange}
+          styles={styles}
+        />
         <View style={[styles.inputWrapper, styles.unitWrapper]}>
           {gacongType === GACONG_PEMBAGIAN && (
             <View style={styles.fractionPrefix}>
@@ -207,106 +352,204 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
           />
           {gacongType === GACONG_BERAT && (
             <View style={styles.unitSuffix}>
-              <Text style={styles.unitSuffixText}>kg</Text>
+              <Text style={styles.unitSuffixText}>
+                {isMaro ? `kg ${unitLabel}` : 'kg'}
+              </Text>
             </View>
           )}
         </View>
-        {gacongType === GACONG_PEMBAGIAN && (
+        {gacongType === GACONG_PEMBAGIAN ? (
           <Text style={styles.gacongHint}>
-            Contoh: isi 6 untuk biaya 1/6 dari hasil panen
+            Contoh: isi 6 untuk biaya 1/6 dari hasil panen{isMaro ? ' (dipotong sebelum bagi hasil)' : ''}
           </Text>
+        ) : isMaro ? (
+          <Text style={styles.gacongHint}>
+            Kosongkan jika tidak ada upah panen berupa gabah (dipotong sebelum bagi hasil)
+          </Text>
+        ) : null}
+        {gacongExceedsWeight && (
+          <Text style={styles.errorText}>Biaya gacong tidak boleh melebihi berat gabah</Text>
         )}
       </View>
 
-      <View style={styles.fieldGroup}>
-        <View style={styles.labelRow}>
-          <Text style={styles.label}>Berat GKG (Gabah Kering Giling)</Text>
-          {!gkgIsEstimated && (
-            <View style={styles.actualBadge}>
-              <Text style={styles.actualBadgeText}>berat riil</Text>
+      {isMaro && (
+        <View style={styles.fieldGroup}>
+          <Text style={styles.label}>Persentase Bagi Hasil (Porsi Penggarap)</Text>
+          <View style={[styles.inputWrapper, styles.unitWrapper]}>
+            <TextInput
+              style={[styles.input, styles.unitInput]}
+              placeholder="50"
+              placeholderTextColor={colors.textLight}
+              value={sharePercentInput}
+              onChangeText={handleSharePercentChange}
+              keyboardType="decimal-pad"
+              maxLength={6}
+              returnKeyType="done"
+            />
+            <View style={styles.unitSuffix}>
+              <Text style={styles.unitSuffixText}>%</Text>
             </View>
-          )}
-        </View>
-        <View style={[styles.inputWrapper, styles.unitWrapper]}>
-          <TextInput
-            style={[styles.input, styles.unitInput]}
-            placeholder="0"
-            placeholderTextColor={colors.textLight}
-            value={gkgInput}
-            onChangeText={handleGkgChange}
-            keyboardType="decimal-pad"
-            maxLength={10}
-            returnKeyType="done"
-          />
-          <View style={styles.unitSuffix}>
-            <Text style={styles.unitSuffixText}>kg</Text>
           </View>
-          {!gkgIsEstimated && (
-            <TouchableOpacity
-              style={styles.resetGkgBtn}
-              onPress={handleResetGKG}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.resetGkgBtnText}>↺</Text>
-            </TouchableOpacity>
+          {sharePercentValid ? (
+            <Text style={styles.gacongHint}>
+              Penggarap {formatKg(sharePercent)}% · Pemilik Lahan {formatKg(100 - sharePercent)}%
+            </Text>
+          ) : (
+            <Text style={styles.errorText}>
+              Masukkan persentase porsi penggarap antara 0,1% – 100%
+            </Text>
           )}
         </View>
-        <Text style={styles.gkgHint}>
-          Estimasi otomatis: {estimatedGKG.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg
-          {gkgIsEstimated
-            ? ' — isi berat asli jika berbeda dari timbangan'
-            : ' — berat asli tersimpan'}
-        </Text>
-      </View>
+      )}
 
-      {gkpWeight > 0 && (
+      {showManualGkgField && (
+        <View style={styles.fieldGroup}>
+          <View style={styles.labelRow}>
+            <Text style={[styles.label, styles.labelInline]}>
+              {isMaro
+                ? 'Berat GKG Porsi Penggarap'
+                : 'Berat GKG (Gabah Kering Giling)'}
+            </Text>
+            {!calc.gkgIsEstimated && (
+              <View style={styles.actualBadge}>
+                <Text style={styles.actualBadgeText}>berat riil</Text>
+              </View>
+            )}
+          </View>
+          <View style={[styles.inputWrapper, styles.unitWrapper]}>
+            <TextInput
+              style={[styles.input, styles.unitInput]}
+              placeholder="0"
+              placeholderTextColor={colors.textLight}
+              value={gkgInput}
+              onChangeText={handleGkgChange}
+              keyboardType="decimal-pad"
+              maxLength={10}
+              returnKeyType="done"
+            />
+            <View style={styles.unitSuffix}>
+              <Text style={styles.unitSuffixText}>kg</Text>
+            </View>
+            {!calc.gkgIsEstimated && (
+              <TouchableOpacity
+                style={styles.resetGkgBtn}
+                onPress={handleResetGKG}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.resetGkgBtnText}>↺</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          <Text style={styles.gkgHint}>
+            Estimasi otomatis: {formatKg(calc.estimatedGKG)} kg
+            {calc.gkgIsEstimated
+              ? ' — isi berat asli jika berbeda dari timbangan'
+              : ' — berat asli tersimpan'}
+          </Text>
+        </View>
+      )}
+
+      {grossWeight > 0 && (
         <View style={styles.summaryCard}>
           <View style={styles.summaryBody}>
             <View style={styles.summaryHeader}>
-              <Text style={styles.summaryTitle}>📊 Ringkasan Panen</Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>GKP Kotor</Text>
-              <Text style={styles.summaryValue}>
-                {gkpWeight.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg
+              <Text style={styles.summaryTitle}>
+                {isMaro ? '🤝 Ringkasan Panen Maro' : '📊 Ringkasan Panen'}
               </Text>
             </View>
 
-            {gacongWeight > 0 && (
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>
+                {isMaro ? `Total Panen (${unitLabel})` : 'GKP Kotor'}
+              </Text>
+              <Text style={styles.summaryValue}>
+                {formatKg(grossWeight)} kg
+              </Text>
+            </View>
+
+            {calc.gacongWeight > 0 && (
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>
                   Gacong
                   {gacongType === GACONG_PEMBAGIAN
-                    ? ` (1/${gacongValue.toLocaleString('id-ID', { maximumFractionDigits: 1 })})`
+                    ? ` (1/${formatKg(gacongValue)})`
                     : ''}
                 </Text>
                 <Text style={styles.summaryValueNegative}>
-                  − {gacongWeight.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg
+                  − {formatKg(calc.gacongWeight)} kg
+                </Text>
+              </View>
+            )}
+
+            {isMaro && calc.gacongWeight > 0 && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Sisa Sebelum Bagi Hasil</Text>
+                <Text style={styles.summaryValue}>
+                  {formatKg(calc.afterGacongWeight)} kg {unitLabel}
+                </Text>
+              </View>
+            )}
+
+            {isMaro && sharePercentValid && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>
+                  Porsi Pemilik ({formatKg(calc.ownerPercent)}%)
+                </Text>
+                <Text style={styles.summaryValueNegative}>
+                  − {formatKg(calc.ownerShareWeight)} kg {unitLabel}
                 </Text>
               </View>
             )}
 
             <View style={styles.summaryDivider} />
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Hasil Bersih</Text>
-              <Text style={styles.summaryValueBold}>
-                {netGKP.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg
-              </Text>
-            </View>
+            {isMaro ? (
+              <>
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>
+                    Porsi Penggarap ({formatKg(calc.sharePercent)}%)
+                  </Text>
+                  <Text style={styles.summaryValueBold}>
+                    {formatKg(calc.penggarapShareWeight)} kg {unitLabel}
+                  </Text>
+                </View>
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>
-                {gkgIsEstimated ? 'Estimasi GKG' : 'GKG (Berat Riil)'}
-              </Text>
-              <Text style={styles.summaryValueBold}>
-                {effectiveGKG.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg
-                {gkgIsEstimated && (
-                  <Text style={styles.summaryFormula}> × 0.8</Text>
+                {effectiveUnit === GRAIN_GKP && (
+                  <View style={styles.summaryRow}>
+                    <Text style={styles.summaryLabel}>
+                      {calc.gkgIsEstimated ? 'Estimasi GKG' : 'GKG (Berat Riil)'}
+                    </Text>
+                    <Text style={styles.summaryValueBold}>
+                      {formatKg(calc.effectiveGKG)} kg
+                      {calc.gkgIsEstimated && (
+                        <Text style={styles.summaryFormula}> × 0.8</Text>
+                      )}
+                    </Text>
+                  </View>
                 )}
-              </Text>
-            </View>
+              </>
+            ) : (
+              <>
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>Hasil Bersih</Text>
+                  <Text style={styles.summaryValueBold}>
+                    {formatKg(calc.netGkp)} kg
+                  </Text>
+                </View>
+
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>
+                    {calc.gkgIsEstimated ? 'Estimasi GKG' : 'GKG (Berat Riil)'}
+                  </Text>
+                  <Text style={styles.summaryValueBold}>
+                    {formatKg(calc.effectiveGKG)} kg
+                    {calc.gkgIsEstimated && (
+                      <Text style={styles.summaryFormula}> × 0.8</Text>
+                    )}
+                  </Text>
+                </View>
+              </>
+            )}
           </View>
 
           <View style={styles.summaryDivider} />
@@ -315,13 +558,13 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>☪️ Zakat (5%)</Text>
                 <Text style={styles.summaryValueBold}>
-                  {zakatKg.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg
+                  {formatKg(zakatKg)} kg
                 </Text>
               </View>
             ) : (
               <Text style={styles.nisabSummaryText}>
                 ℹ️ Belum mencapai nisab ({getNisabGKG().toLocaleString('id-ID', { maximumFractionDigits: 0 })} kg). Sisa{' '}
-                {(getNisabGKG() - effectiveGKG).toLocaleString('id-ID', { maximumFractionDigits: 1 })}{' '}
+                {formatKg(Math.max(getNisabGKG() - calc.effectiveGKG, 0))}{' '}
                 kg lagi.
               </Text>
             )}
@@ -359,6 +602,17 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     fontWeight: FONT_WEIGHT.semibold,
     color: colors.text,
     marginBottom: SPACING.sm,
+  },
+  labelInline: {
+    marginBottom: 0,
+  },
+  optionalBadge: {
+    fontSize: fs.xs,
+    color: colors.textLight,
+    backgroundColor: colors.borderLight,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 2,
+    borderRadius: BORDER_RADIUS.full,
   },
   inputWrapper: {
     backgroundColor: colors.surface,
@@ -437,6 +691,7 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     fontSize: fs.sm,
     fontWeight: FONT_WEIGHT.medium,
     color: colors.textSecondary,
+    flexShrink: 1,
   },
   radioLabelActive: {
     color: colors.primaryDark,
@@ -461,6 +716,12 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     fontSize: fs.xs,
     color: colors.textLight,
     marginTop: SPACING.xs,
+  },
+  errorText: {
+    fontSize: fs.xs,
+    color: colors.danger,
+    marginTop: SPACING.xs,
+    fontWeight: FONT_WEIGHT.medium,
   },
   labelRow: {
     flexDirection: 'row',

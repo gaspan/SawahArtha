@@ -19,6 +19,38 @@ export const GACONG_BERAT = 'berat';
 export const GACONG_PEMBAGIAN = 'pembagian';
 export type GacongType = typeof GACONG_BERAT | typeof GACONG_PEMBAGIAN;
 
+export const HARVEST_MANDIRI = 'mandiri';
+export const HARVEST_MARO = 'maro';
+export type HarvestMethod = typeof HARVEST_MANDIRI | typeof HARVEST_MARO;
+
+export const GRAIN_GKP = 'gkp';
+export const GRAIN_GKG = 'gkg';
+export type GrainUnit = typeof GRAIN_GKP | typeof GRAIN_GKG;
+
+export interface MaroCalculationInput {
+  grossWeight: number;
+  grainUnit: GrainUnit;
+  gacongType: GacongType;
+  gacongInput: number;
+  sharePercent: number;
+  manualGkgInput?: string | number;
+}
+
+export interface MaroCalculationResult {
+  grossWeight: number;
+  gacongWeight: number;
+  afterGacongWeight: number;
+  sharePercent: number;
+  ownerPercent: number;
+  penggarapShareWeight: number;
+  ownerShareWeight: number;
+  gkpWeight: number;
+  netGkp: number;
+  estimatedGKG: number;
+  effectiveGKG: number;
+  gkgIsEstimated: boolean;
+}
+
 let currentRendemen = DEFAULT_RENDEMEN_RATIO;
 
 export function setRendemenRatio(ratio: number): void {
@@ -87,6 +119,78 @@ export function resolveGKG(
 export function isEstimatedGKG(gkgWeight: number, netGkp: number, tolerance = 0.5): boolean {
   const estimated = calculateGKG(netGkp);
   return Math.abs(gkgWeight - estimated) <= tolerance;
+}
+
+/**
+ * Validate sharecropping percentage (penggarap share: > 0 and <= 100).
+ */
+export function isValidSharePercent(value: number): boolean {
+  return isFinite(value) && !isNaN(value) && value > 0 && value <= 100;
+}
+
+/**
+ * Calculate harvest split for Maro / Bagi Hasil (sharecropper) mode.
+ * Optional gacong is deducted from gross weight before applying share percentage.
+ */
+export function calculateMaroHarvest(input: MaroCalculationInput): MaroCalculationResult {
+  const safeGross = isFinite(input.grossWeight) && input.grossWeight > 0 ? input.grossWeight : 0;
+  const gacongWeight = calculateGacongWeight(safeGross, input.gacongType, input.gacongInput);
+  const afterGacongWeight = calculateNetGKP(safeGross, gacongWeight);
+
+  const validPct = isValidSharePercent(input.sharePercent);
+  const sharePercent = validPct ? input.sharePercent : 0;
+  const ownerPercent = validPct ? Math.max(100 - sharePercent, 0) : 0;
+
+  const penggarapShareWeight = validPct ? afterGacongWeight * (sharePercent / 100) : 0;
+  const ownerShareWeight = validPct ? Math.max(afterGacongWeight - penggarapShareWeight, 0) : 0;
+
+  if (input.grainUnit === GRAIN_GKG) {
+    return {
+      grossWeight: safeGross,
+      gacongWeight,
+      afterGacongWeight,
+      sharePercent,
+      ownerPercent,
+      penggarapShareWeight,
+      ownerShareWeight,
+      gkpWeight: 0,
+      netGkp: 0,
+      estimatedGKG: penggarapShareWeight,
+      effectiveGKG: penggarapShareWeight,
+      gkgIsEstimated: false,
+    };
+  }
+
+  const estimatedGKG = calculateGKG(penggarapShareWeight);
+  const resolved = resolveGKG(estimatedGKG, input.manualGkgInput ?? '');
+
+  return {
+    grossWeight: safeGross,
+    gacongWeight,
+    afterGacongWeight,
+    sharePercent,
+    ownerPercent,
+    penggarapShareWeight,
+    ownerShareWeight,
+    gkpWeight: safeGross,
+    netGkp: penggarapShareWeight,
+    estimatedGKG,
+    effectiveGKG: resolved.value,
+    gkgIsEstimated: resolved.isEstimated,
+  };
+}
+
+/**
+ * Check whether a stored income record's gkg_weight is still an automatic GKP→GKG estimate.
+ * Records entered directly in GKG are always actual ('riil').
+ */
+export function isRecordEstimatedGKG(record: {
+  gkg_weight: number;
+  net_gkp: number;
+  grain_unit?: string | null;
+}): boolean {
+  if (record.grain_unit === GRAIN_GKG) return false;
+  return isEstimatedGKG(record.gkg_weight, record.net_gkp);
 }
 
 /**

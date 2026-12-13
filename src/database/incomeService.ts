@@ -1,4 +1,10 @@
 import { type SQLiteDatabase } from 'expo-sqlite';
+import {
+  HARVEST_MANDIRI,
+  GRAIN_GKP,
+  type HarvestMethod,
+  type GrainUnit,
+} from '../utils/zakat';
 
 export interface Income {
   id: number;
@@ -8,6 +14,11 @@ export interface Income {
   gacong_input: number;
   gacong_weight: number;
   net_gkp: number;
+  harvest_method: HarvestMethod;
+  grain_unit: GrainUnit;
+  gross_weight: number;
+  share_percent: number;
+  owner_share_weight: number;
   season_code: string;
   date: string;
   plot_id: number | null;
@@ -20,6 +31,11 @@ export interface IncomeInput {
   gacong_input: number;
   gacong_weight: number;
   net_gkp: number;
+  harvest_method?: HarvestMethod;
+  grain_unit?: GrainUnit;
+  gross_weight?: number;
+  share_percent?: number;
+  owner_share_weight?: number;
   season_code: string;
   plot_id?: number | null;
 }
@@ -29,7 +45,25 @@ export async function getAllIncome(
   seasonCode: string
 ): Promise<Income[]> {
   return db.getAllAsync<Income>(
-    'SELECT id, gkp_weight, gkg_weight, gacong_type, gacong_input, gacong_weight, net_gkp, season_code, date, plot_id FROM income WHERE season_code = ? ORDER BY date DESC, id DESC',
+    `SELECT
+      id,
+      gkp_weight,
+      gkg_weight,
+      gacong_type,
+      gacong_input,
+      gacong_weight,
+      net_gkp,
+      COALESCE(harvest_method, 'mandiri') AS harvest_method,
+      COALESCE(grain_unit, 'gkp') AS grain_unit,
+      COALESCE(gross_weight, gkp_weight) AS gross_weight,
+      COALESCE(share_percent, 100) AS share_percent,
+      COALESCE(owner_share_weight, 0) AS owner_share_weight,
+      season_code,
+      date,
+      plot_id
+    FROM income
+    WHERE season_code = ?
+    ORDER BY date DESC, id DESC`,
     [seasonCode]
   );
 }
@@ -38,8 +72,29 @@ export async function addIncome(
   db: SQLiteDatabase,
   income: IncomeInput
 ): Promise<number> {
+  const harvestMethod = income.harvest_method ?? HARVEST_MANDIRI;
+  const grainUnit = income.grain_unit ?? GRAIN_GKP;
+  const grossWeight = income.gross_weight ?? income.gkp_weight;
+  const sharePercent = income.share_percent ?? 100;
+  const ownerShareWeight = income.owner_share_weight ?? 0;
+
   const result = await db.runAsync(
-    'INSERT INTO income (gkp_weight, gkg_weight, gacong_type, gacong_input, gacong_weight, net_gkp, season_code, date, plot_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO income (
+      gkp_weight,
+      gkg_weight,
+      gacong_type,
+      gacong_input,
+      gacong_weight,
+      net_gkp,
+      harvest_method,
+      grain_unit,
+      gross_weight,
+      share_percent,
+      owner_share_weight,
+      season_code,
+      date,
+      plot_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       income.gkp_weight,
       income.gkg_weight,
@@ -47,6 +102,11 @@ export async function addIncome(
       income.gacong_input,
       income.gacong_weight,
       income.net_gkp,
+      harvestMethod,
+      grainUnit,
+      grossWeight,
+      sharePercent,
+      ownerShareWeight,
       income.season_code,
       new Date().toISOString().split('T')[0],
       income.plot_id ?? null,

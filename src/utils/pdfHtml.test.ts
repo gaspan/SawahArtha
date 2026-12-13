@@ -102,4 +102,43 @@ describe('buildReportHtml', () => {
     });
     assert.ok(buildReportHtml(under).includes('Rp 0'));
   });
+
+  it('menyertakan tabel Riwayat Panen saat harvests disediakan termasuk baris Maro', () => {
+    const html = buildReportHtml(makeData({
+      harvests: [
+        {
+          date: '2026-08-03',
+          harvestMethod: 'mandiri',
+          grainUnit: 'gkp',
+          grossWeight: 1000,
+          gacongWeight: 100,
+          sharePercent: 100,
+          ownerShareWeight: 0,
+          netGkp: 900,
+          gkgWeight: 720,
+        },
+        {
+          date: '2026-08-04',
+          harvestMethod: 'maro',
+          grainUnit: 'gkg',
+          grossWeight: 1200,
+          gacongWeight: 0,
+          sharePercent: 50,
+          ownerShareWeight: 600,
+          netGkp: 0,
+          gkgWeight: 600,
+        },
+      ],
+    }));
+    assert.match(html, /Riwayat Panen/);
+    assert.match(html, /Panen Sendiri/);
+    assert.match(html, /Maro 50% \(GKG\)/);
+    assert.match(html, /600 kg GKG/);
+  });
+
+  it('menampilkan placeholder saat harvests kosong', () => {
+    const html = buildReportHtml(makeData({ harvests: [] }));
+    assert.match(html, /Riwayat Panen/);
+    assert.match(html, /Tidak ada data panen/);
+  });
 });

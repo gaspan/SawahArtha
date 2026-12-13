@@ -11,9 +11,14 @@ import {
   DEFAULT_RENDEMEN_RATIO,
   GACONG_BERAT,
   GACONG_PEMBAGIAN,
+  GRAIN_GKP,
+  GRAIN_GKG,
   calculateGacongWeight,
   calculateNetGKP,
   calculateGKG,
+  calculateMaroHarvest,
+  isValidSharePercent,
+  isRecordEstimatedGKG,
   isZakatWajib,
   calculateZakatKg,
   calculateZakatRupiah,
@@ -226,5 +231,150 @@ describe('skenario alur lengkap (integration)', () => {
     assert.equal(gkgWeight, 640);
     assert.equal(isZakatWajib(gkgWeight), false);
     assert.equal(calculateZakatKg(gkgWeight), 0);
+  });
+});
+
+describe('isValidSharePercent', () => {
+  it('menerima rentang > 0 sampai 100 termasuk desimal', () => {
+    assert.equal(isValidSharePercent(50), true);
+    assert.equal(isValidSharePercent(33.3), true);
+    assert.equal(isValidSharePercent(100), true);
+    assert.equal(isValidSharePercent(0.1), true);
+  });
+
+  it('menolak 0, negatif, > 100, NaN, Infinity', () => {
+    assert.equal(isValidSharePercent(0), false);
+    assert.equal(isValidSharePercent(-10), false);
+    assert.equal(isValidSharePercent(100.1), false);
+    assert.equal(isValidSharePercent(NaN), false);
+    assert.equal(isValidSharePercent(Infinity), false);
+  });
+});
+
+describe('calculateMaroHarvest', () => {
+  it('basis GKP tanpa gacong, maro 50% → estimasi GKG dari porsi penggarap', () => {
+    const res = calculateMaroHarvest({
+      grossWeight: 2000,
+      grainUnit: GRAIN_GKP,
+      gacongType: GACONG_BERAT,
+      gacongInput: 0,
+      sharePercent: 50,
+    });
+    assert.equal(res.gkpWeight, 2000);
+    assert.equal(res.gacongWeight, 0);
+    assert.equal(res.afterGacongWeight, 2000);
+    assert.equal(res.penggarapShareWeight, 1000);
+    assert.equal(res.ownerShareWeight, 1000);
+    assert.equal(res.netGkp, 1000);
+    assert.equal(res.estimatedGKG, 800);
+    assert.equal(res.effectiveGKG, 800);
+    assert.equal(res.gkgIsEstimated, true);
+  });
+
+  it('basis GKP dengan gacong 1/6 dipotong sebelum bagi hasil 60%', () => {
+    const res = calculateMaroHarvest({
+      grossWeight: 1200,
+      grainUnit: GRAIN_GKP,
+      gacongType: GACONG_PEMBAGIAN,
+      gacongInput: 6,
+      sharePercent: 60,
+    });
+    assert.equal(res.gacongWeight, 200);
+    assert.equal(res.afterGacongWeight, 1000);
+    assert.equal(res.penggarapShareWeight, 600);
+    assert.equal(res.ownerShareWeight, 400);
+    assert.equal(res.netGkp, 600);
+    assert.equal(res.estimatedGKG, 480);
+    assert.equal(res.effectiveGKG, 480);
+    assert.equal(res.gkgIsEstimated, true);
+  });
+
+  it('basis GKP dengan input berat riil GKG menimpa estimasi', () => {
+    const res = calculateMaroHarvest({
+      grossWeight: 1200,
+      grainUnit: GRAIN_GKP,
+      gacongType: GACONG_PEMBAGIAN,
+      gacongInput: 6,
+      sharePercent: 60,
+      manualGkgInput: '510',
+    });
+    assert.equal(res.estimatedGKG, 480);
+    assert.equal(res.effectiveGKG, 510);
+    assert.equal(res.gkgIsEstimated, false);
+  });
+
+  it('basis GKG tanpa gacong, maro 50% → GKP 0 dan GKG langsung riil', () => {
+    const res = calculateMaroHarvest({
+      grossWeight: 1000,
+      grainUnit: GRAIN_GKG,
+      gacongType: GACONG_BERAT,
+      gacongInput: 0,
+      sharePercent: 50,
+    });
+    assert.equal(res.gkpWeight, 0);
+    assert.equal(res.netGkp, 0);
+    assert.equal(res.penggarapShareWeight, 500);
+    assert.equal(res.ownerShareWeight, 500);
+    assert.equal(res.effectiveGKG, 500);
+    assert.equal(res.gkgIsEstimated, false);
+  });
+
+  it('basis GKG dengan gacong berat dan persentase desimal 33.3%', () => {
+    const res = calculateMaroHarvest({
+      grossWeight: 1000,
+      grainUnit: GRAIN_GKG,
+      gacongType: GACONG_BERAT,
+      gacongInput: 100,
+      sharePercent: 33.3,
+    });
+    assert.equal(res.gacongWeight, 100);
+    assert.equal(res.afterGacongWeight, 900);
+    closeTo(res.penggarapShareWeight, 299.7);
+    closeTo(res.ownerShareWeight, 600.3);
+    closeTo(res.penggarapShareWeight + res.ownerShareWeight, 900);
+    closeTo(res.effectiveGKG, 299.7);
+    assert.equal(res.gkgIsEstimated, false);
+  });
+
+  it('persentase tidak valid atau berat <= 0 menghasilkan 0 aman', () => {
+    const invalidPct = calculateMaroHarvest({
+      grossWeight: 1000,
+      grainUnit: GRAIN_GKP,
+      gacongType: GACONG_BERAT,
+      gacongInput: 0,
+      sharePercent: 120,
+    });
+    assert.equal(invalidPct.penggarapShareWeight, 0);
+    assert.equal(invalidPct.effectiveGKG, 0);
+
+    const zeroGross = calculateMaroHarvest({
+      grossWeight: 0,
+      grainUnit: GRAIN_GKG,
+      gacongType: GACONG_BERAT,
+      gacongInput: 50,
+      sharePercent: 50,
+    });
+    assert.equal(zeroGross.penggarapShareWeight, 0);
+    assert.equal(zeroGross.ownerShareWeight, 0);
+  });
+});
+
+describe('isRecordEstimatedGKG', () => {
+  it('baris basis GKG selalu dianggap riil meskipun berat kecil', () => {
+    assert.equal(
+      isRecordEstimatedGKG({ gkg_weight: 0.4, net_gkp: 0, grain_unit: GRAIN_GKG }),
+      false,
+    );
+  });
+
+  it('baris basis GKP mengikuti cek toleransi net_gkp × 0.8', () => {
+    assert.equal(
+      isRecordEstimatedGKG({ gkg_weight: 400, net_gkp: 500, grain_unit: GRAIN_GKP }),
+      true,
+    );
+    assert.equal(
+      isRecordEstimatedGKG({ gkg_weight: 420, net_gkp: 500, grain_unit: GRAIN_GKP }),
+      false,
+    );
   });
 });

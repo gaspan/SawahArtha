@@ -15,7 +15,7 @@ import {
   type ThemeColors,
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
-import { isEstimatedGKG } from '../utils/zakat';
+import { isRecordEstimatedGKG, HARVEST_MARO, GRAIN_GKG } from '../utils/zakat';
 import { isValidGKG } from '../database/incomeService';
 import type { Income } from '../database/incomeService';
 
@@ -91,6 +91,9 @@ export default function IncomeList({ records, totalGKGSold, onDelete, onUpdateGK
     [onDelete],
   );
 
+  const formatKg = (value: number): string =>
+    value.toLocaleString('id-ID', { maximumFractionDigits: 1 });
+
   if (records.length === 0) {
     return (
       <View style={styles.emptyContainer}>
@@ -107,16 +110,29 @@ export default function IncomeList({ records, totalGKGSold, onDelete, onUpdateGK
     <View style={styles.listContent}>
       {records.map((item, index) => {
         const isEditing = editingId === item.id;
-        const estimated = isEstimatedGKG(item.gkg_weight, item.net_gkp);
+        const isMaro = item.harvest_method === HARVEST_MARO;
+        const isGkgBasis = item.grain_unit === GRAIN_GKG;
+        const estimated = isRecordEstimatedGKG(item);
+        const ownerPercent = Math.max(0, 100 - (item.share_percent ?? 100));
+        const unitText = isGkgBasis ? 'GKG' : 'GKP';
         return (
           <React.Fragment key={item.id.toString()}>
             {index > 0 && <View style={styles.separator} />}
 
             <View style={styles.card}>
               <View style={styles.cardHeader}>
-                <View style={styles.dateContainer}>
-                  <Text style={styles.dateIcon}>📅</Text>
-                  <Text style={styles.dateText}>{formatDate(item.date)}</Text>
+                <View style={styles.headerLeft}>
+                  <View style={styles.dateContainer}>
+                    <Text style={styles.dateIcon}>📅</Text>
+                    <Text style={styles.dateText}>{formatDate(item.date)}</Text>
+                  </View>
+                  {isMaro && (
+                    <View style={styles.maroBadge}>
+                      <Text style={styles.maroBadgeText}>
+                        🤝 Maro {formatKg(item.share_percent)}% · {unitText}
+                      </Text>
+                    </View>
+                  )}
                 </View>
                 <TouchableOpacity
                   style={styles.deleteButton}
@@ -128,39 +144,76 @@ export default function IncomeList({ records, totalGKGSold, onDelete, onUpdateGK
               </View>
 
               <View style={styles.weightRow}>
-                <View style={styles.weightItem}>
-                  <Text style={styles.weightLabel}>GKP</Text>
-                  <Text style={styles.weightValue}>
-                    {item.gkp_weight.toLocaleString('id-ID')} kg
-                  </Text>
-                </View>
+                {isMaro ? (
+                  <>
+                    <View style={styles.weightItem}>
+                      <Text style={styles.weightLabel}>
+                        {isGkgBasis ? 'GKP' : 'GKP Total'}
+                      </Text>
+                      <Text style={styles.weightValue}>
+                        {isGkgBasis ? '—' : `${formatKg(item.gross_weight)} kg`}
+                      </Text>
+                    </View>
+                    <View style={styles.weightDivider} />
+                    <View style={styles.weightItem}>
+                      <Text style={styles.weightLabel}>
+                        Pemilik ({formatKg(ownerPercent)}%)
+                      </Text>
+                      <Text style={styles.weightValue}>
+                        {formatKg(item.owner_share_weight)}
+                      </Text>
+                      <Text style={styles.weightSublabel}>kg {unitText}</Text>
+                    </View>
+                    <View style={styles.weightDivider} />
+                    <View style={styles.weightItem}>
+                      <Text style={styles.weightLabel}>
+                        {isGkgBasis ? 'GKG Total' : 'Porsi Anda'}
+                      </Text>
+                      <Text style={styles.weightValue}>
+                        {isGkgBasis ? formatKg(item.gross_weight) : formatKg(item.net_gkp)}
+                      </Text>
+                      <Text style={styles.weightSublabel}>kg {unitText}</Text>
+                    </View>
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.weightItem}>
+                      <Text style={styles.weightLabel}>GKP</Text>
+                      <Text style={styles.weightValue}>
+                        {item.gkp_weight.toLocaleString('id-ID')} kg
+                      </Text>
+                    </View>
+                    <View style={styles.weightDivider} />
+                    <View style={styles.weightItem}>
+                      <Text style={styles.weightLabel}>Gacong</Text>
+                      <Text style={styles.weightValue}>
+                        {item.gacong_weight > 0
+                          ? `${formatKg(item.gacong_weight)} kg`
+                          : '—'}
+                      </Text>
+                      {item.gacong_weight > 0 && (
+                        <Text style={styles.weightSublabel}>
+                          {item.gacong_type === 'pembagian'
+                            ? `1/${formatKg(item.gacong_input)}`
+                            : 'berat'}
+                        </Text>
+                      )}
+                    </View>
+                    <View style={styles.weightDivider} />
+                    <View style={styles.weightItem}>
+                      <Text style={styles.weightLabel}>Bersih</Text>
+                      <Text style={styles.weightValue}>
+                        {formatKg(item.net_gkp)}
+                      </Text>
+                      <Text style={styles.weightSublabel}>kg</Text>
+                    </View>
+                  </>
+                )}
                 <View style={styles.weightDivider} />
                 <View style={styles.weightItem}>
-                  <Text style={styles.weightLabel}>Gacong</Text>
-                  <Text style={styles.weightValue}>
-                    {item.gacong_weight > 0
-                      ? `${item.gacong_weight.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg`
-                      : '—'}
+                  <Text style={styles.weightLabel}>
+                    {isMaro && isGkgBasis ? 'Porsi GKG' : 'GKG'}
                   </Text>
-                  {item.gacong_weight > 0 && (
-                    <Text style={styles.weightSublabel}>
-                      {item.gacong_type === 'pembagian'
-                        ? `1/${item.gacong_input.toLocaleString('id-ID', { maximumFractionDigits: 1 })}`
-                        : 'berat'}
-                    </Text>
-                  )}
-                </View>
-                <View style={styles.weightDivider} />
-                <View style={styles.weightItem}>
-                  <Text style={styles.weightLabel}>Bersih</Text>
-                  <Text style={styles.weightValue}>
-                    {item.net_gkp.toLocaleString('id-ID', { maximumFractionDigits: 1 })}
-                  </Text>
-                  <Text style={styles.weightSublabel}>kg</Text>
-                </View>
-                <View style={styles.weightDivider} />
-                <View style={styles.weightItem}>
-                  <Text style={styles.weightLabel}>GKG</Text>
                   {isEditing ? (
                     <TextInput
                       style={styles.editGkgInput}
@@ -174,7 +227,7 @@ export default function IncomeList({ records, totalGKGSold, onDelete, onUpdateGK
                   ) : (
                     <>
                       <Text style={styles.weightValue}>
-                        {item.gkg_weight.toLocaleString('id-ID', { maximumFractionDigits: 1 })}
+                        {formatKg(item.gkg_weight)}
                       </Text>
                       <View style={styles.gkgBadgeRow}>
                         <Text style={styles.weightSublabel}>kg</Text>
@@ -192,6 +245,16 @@ export default function IncomeList({ records, totalGKGSold, onDelete, onUpdateGK
                   )}
                 </View>
               </View>
+
+              {isMaro && item.gacong_weight > 0 && (
+                <Text style={styles.maroGacongNote}>
+                  Gacong: −{formatKg(item.gacong_weight)} kg {unitText} (
+                  {item.gacong_type === 'pembagian'
+                    ? `1/${formatKg(item.gacong_input)}`
+                    : 'berat'}
+                  )
+                </Text>
+              )}
 
               {isEditing ? (
                 <View style={styles.editActions}>
@@ -267,6 +330,32 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: SPACING.sm,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: SPACING.xs,
+    flex: 1,
+    marginRight: SPACING.xs,
+  },
+  maroBadge: {
+    backgroundColor: colors.infoLight,
+    borderRadius: BORDER_RADIUS.full,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 2,
+    borderWidth: 1,
+    borderColor: colors.info,
+  },
+  maroBadgeText: {
+    fontSize: 10,
+    fontWeight: FONT_WEIGHT.bold,
+    color: colors.info,
+  },
+  maroGacongNote: {
+    fontSize: fs.xs,
+    color: colors.textSecondary,
+    marginTop: SPACING.xs,
   },
   dateContainer: {
     flexDirection: 'row',
