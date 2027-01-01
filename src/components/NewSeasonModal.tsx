@@ -18,7 +18,9 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
 } from 'react-native';
+import { useSQLiteContext } from 'expo-sqlite';
 import {
   SPACING,
   BORDER_RADIUS,
@@ -28,17 +30,27 @@ import {
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { useSettings } from '../context/SettingsContext';
+import { useSeason } from '../context/SeasonContext';
+import { getCarryPreview, type CarryPreview, type CarrySelection } from '../database/carryoverService';
+import { formatIDR } from '../utils/currency';
+
+const CARRY_ALL: CarrySelection = { plots: true, stock: true, debts: true };
+const num = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 1 });
 
 interface Props {
   visible: boolean;
   onClose: () => void;
-  onSave: (seasonCode: string, landSizeM2: number) => void;
+  onSave: (seasonCode: string, landSizeM2: number, carry: CarrySelection) => void;
 }
 
 const NewSeasonModal: React.FC<Props> = ({ visible, onClose, onSave }) => {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { defaultLandSize } = useSettings();
+  const db = useSQLiteContext();
+  const { selectedSeason, seasons } = useSeason();
+  const [carry, setCarry] = useState<CarrySelection>(CARRY_ALL);
+  const [preview, setPreview] = useState<CarryPreview | null>(null);
 
   const [seasonCode, setSeasonCode] = useState('');
   const [landSize, setLandSize] = useState('');
@@ -53,18 +65,67 @@ const NewSeasonModal: React.FC<Props> = ({ visible, onClose, onSave }) => {
     }
   }, [visible, defaultLandSize]);
 
+  // Hitung saldo musim yang sedang dibuka setiap kali form dibuka
+  useEffect(() => {
+    if (!visible) return;
+    let current = true;
+    setCarry(CARRY_ALL);
+    setPreview(null);
+    getCarryPreview(db, selectedSeason)
+      .then((p) => current && setPreview(p))
+      .catch((error) => console.error('Error loading carry preview:', error));
+    return () => {
+      current = false;
+    };
+  }, [visible, db, selectedSeason]);
+
+  const options: { key: keyof CarrySelection; label: string; detail: string }[] = [];
+  if (preview && preview.plotCount > 0) {
+    options.push({
+      key: 'plots',
+      label: 'Petak lahan',
+      detail: `${preview.plotCount} petak · ${num(preview.plotAreaM2)} m²`,
+    });
+  }
+  if (preview && preview.stockKg > 0) {
+    options.push({
+      key: 'stock',
+      label: 'Sisa gabah',
+      detail: `${num(preview.stockKg)} kg GKG${
+        preview.stockPrice > 0 ? ` · dinilai ${formatIDR(preview.stockPrice)}/kg` : ' · belum ada harga acuan'
+      }`,
+    });
+  }
+  if (preview && preview.loanCount + preview.receivableCount > 0) {
+    options.push({
+      key: 'debts',
+      label: 'Hutang & piutang belum lunas',
+      detail: [
+        preview.loanCount > 0 && `${preview.loanCount} hutang, sisa ${formatIDR(preview.loanRemaining)}`,
+        preview.receivableCount > 0 &&
+          `${preview.receivableCount} piutang, sisa ${formatIDR(preview.receivableRemaining)}`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    });
+  }
+  const staysBehind = [
+    preview && preview.unpaidExpenses > 0 && `pengeluaran belum dibayar ${formatIDR(preview.unpaidExpenses)}`,
+    preview && preview.unpaidSales > 0 && `penjualan belum dibayar ${formatIDR(preview.unpaidSales)}`,
+  ].filter(Boolean);
+
+  const trimmed = seasonCode.trim();
+  const isDuplicate = seasons.some((s) => s.season_code === trimmed);
+
   const handleSave = () => {
-    const trimmedCode = seasonCode.trim();
     const parsedSize = parseFloat(landSize);
-    if (trimmedCode.length > 0 && !isNaN(parsedSize) && parsedSize > 0) {
-      onSave(trimmedCode, parsedSize);
-      setSeasonCode('');
-      setLandSize('');
-    }
+    if (!isSaveDisabled) onSave(trimmed, parsedSize, carry);
   };
 
   const isSaveDisabled =
-    seasonCode.trim().length === 0 ||
+    trimmed.length === 0 ||
+    isDuplicate ||
+    preview === null ||
     isNaN(parseFloat(landSize)) ||
     parseFloat(landSize) <= 0;
 
@@ -89,6 +150,12 @@ const NewSeasonModal: React.FC<Props> = ({ visible, onClose, onSave }) => {
 
         {/* Modal Card */}
         <View style={styles.card}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
           {/* Icon */}
           <View style={styles.iconContainer}>
             <Text style={styles.icon}>🌾</Text>
@@ -112,6 +179,7 @@ const NewSeasonModal: React.FC<Props> = ({ visible, onClose, onSave }) => {
               maxLength={20}
               returnKeyType="next"
             />
+            {isDuplicate && <Text style={styles.errorText}>Kode musim ini sudah dipakai.</Text>}
           </View>
 
           {/* TextInput Luas Lahan */}
@@ -134,6 +202,37 @@ const NewSeasonModal: React.FC<Props> = ({ visible, onClose, onSave }) => {
           <Text style={styles.helperText}>
             Luas lahan digunakan untuk menghitung produktivitas pertanian Anda.
           </Text>
+
+          {options.length > 0 && (
+            <View style={styles.carrySection}>
+              <Text style={styles.carryTitle}>Bawa dari {selectedSeason}</Text>
+              {options.map(({ key, label, detail }) => (
+                <TouchableOpacity
+                  key={key}
+                  style={styles.carryRow}
+                  onPress={() => setCarry((c) => ({ ...c, [key]: !c[key] }))}
+                  activeOpacity={0.7}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={label}
+                  accessibilityState={{ checked: carry[key] }}
+                >
+                  <View style={[styles.checkbox, carry[key] && styles.checkboxOn]}>
+                    {carry[key] && <Text style={styles.checkmark}>✓</Text>}
+                  </View>
+                  <View style={styles.carryInfo}>
+                    <Text style={styles.carryLabel}>{label}</Text>
+                    <Text style={styles.carryDetail}>{detail}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+          {staysBehind.length > 0 && (
+            <Text style={styles.stayNote}>
+              Tetap di {selectedSeason}: {staysBehind.join(' dan ')}. Tandai lunas dari musim itu.
+            </Text>
+          )}
+          </ScrollView>
 
           {/* Action Buttons */}
           <View style={styles.buttonRow}>
@@ -193,8 +292,77 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     backgroundColor: colors.surface,
     borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.lg,
-    alignItems: 'center',
+    maxHeight: '90%',
     ...SHADOW.lg,
+  },
+  scroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  scrollContent: {
+    alignItems: 'center',
+  },
+  errorText: {
+    fontSize: fs.xs,
+    color: colors.danger,
+    marginTop: 4,
+    paddingLeft: 4,
+  },
+  carrySection: {
+    width: '100%',
+    marginBottom: SPACING.md,
+  },
+  carryTitle: {
+    fontSize: fs.sm,
+    fontWeight: FONT_WEIGHT.bold,
+    color: colors.text,
+    marginBottom: SPACING.xs,
+  },
+  carryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    minHeight: 52,
+    paddingVertical: SPACING.xs,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderRadius: BORDER_RADIUS.sm,
+    borderWidth: 2,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxOn: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  checkmark: {
+    fontSize: fs.sm,
+    fontWeight: FONT_WEIGHT.bold,
+    color: colors.textInverse,
+  },
+  carryInfo: {
+    flex: 1,
+  },
+  carryLabel: {
+    fontSize: fs.sm,
+    fontWeight: FONT_WEIGHT.semibold,
+    color: colors.text,
+  },
+  carryDetail: {
+    fontSize: fs.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  stayNote: {
+    width: '100%',
+    fontSize: fs.xs,
+    color: colors.textSecondary,
+    marginBottom: SPACING.md,
   },
   iconContainer: {
     width: 64,

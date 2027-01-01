@@ -9,16 +9,18 @@ import { type SQLiteDatabase } from 'expo-sqlite';
 import { buildReportHtml, type PdfReportData } from '../utils/pdfHtml';
 import { getZakatSummary, resolveRefPrice, resolveValuationPrice } from '../utils/zakat';
 import { computePlotProfits } from '../utils/plotProfit';
+import { computeSeasonStock, getSeasonCarry } from '../utils/seasonStock';
+import { getAllSeasons } from '../database/seasonService';
+import { getDebtBalance, getDebts } from '../database/debtService';
 import { toLocalDateString } from '../utils/dateUtil';
 
 export async function buildPdfReport(
   db: SQLiteDatabase,
   seasonCode: string
 ): Promise<{ uri: string; fileName: string }> {
-  const season = await db.getFirstAsync<{
-    land_size_m2: number | null;
-    ref_price_per_kg: number | null;
-  }>('SELECT land_size_m2, ref_price_per_kg FROM seasons WHERE season_code = ?', [seasonCode]);
+  const seasons = await getAllSeasons(db);
+  const season = seasons.find((s) => s.season_code === seasonCode);
+  const carry = getSeasonCarry(seasons, seasonCode);
 
   const expenses = await db.getAllAsync<{
     title: string;
@@ -71,13 +73,7 @@ export async function buildPdfReport(
     amount: number;
   }>('SELECT category, amount FROM budgets WHERE season_code = ?', [seasonCode]);
 
-  const debts = await db.getAllAsync<{
-    type: string;
-    counterparty: string;
-    amount: number;
-    paid_amount: number;
-    due_date: string | null;
-  }>('SELECT type, counterparty, amount, paid_amount, due_date FROM debts WHERE season_code = ?', [seasonCode]);
+  const debts = await getDebts(db, seasonCode);
 
   const plots = await db.getAllAsync<{
     id: number;
@@ -102,13 +98,27 @@ export async function buildPdfReport(
   const totalGKGSold = sales.reduce((s, x) => s + x.gkg_sold, 0);
   const avgPricePerKg = totalGKGSold > 0 ? totalRevenue / totalGKGSold : 0;
   const refPricePerKg = resolveRefPrice(season?.ref_price_per_kg, avgPricePerKg);
-  const unsoldGKG = Math.max(0, totalGKG - totalGKGSold);
-  const totalRevenueEstimate = totalRevenue + unsoldGKG * refPricePerKg;
-
+  const { revenueEstimate: totalRevenueEstimate } = computeSeasonStock({
+    harvestedGkg: totalGKG,
+    soldGkg: totalGKGSold,
+    salesRevenue: totalRevenue,
+    refPrice: refPricePerKg,
+    carry,
+  });
   const { zakatKg, zakatRp } = getZakatSummary(
     totalGKG,
     resolveValuationPrice(avgPricePerKg, refPricePerKg)
   );
+
+  const plotProfit = computePlotProfits({
+    plots,
+    expenses,
+    harvests: income,
+    sales,
+    refPrice: refPricePerKg,
+    zakatRp,
+    carry,
+  });
 
   const hppPerKg = totalGKG > 0 ? totalExpenses / totalGKG : 0;
   const netProfit = totalRevenueEstimate - totalExpenses - zakatRp;
@@ -152,6 +162,8 @@ export async function buildPdfReport(
       counterparty: d.counterparty,
       amount: d.amount,
       paidAmount: d.paid_amount,
+      remaining: d.carried_to ? d.carried_remaining ?? 0 : getDebtBalance(d).remaining,
+      carryNote: d.carried_to ? `Dibawa ke ${d.carried_to}` : d.carried_from ? `Dari ${d.carried_from}` : undefined,
       dueDate: d.due_date,
     })),
     plots: plots.map((p) => ({
@@ -159,14 +171,9 @@ export async function buildPdfReport(
       landSizeM2: p.land_size_m2,
       note: p.note,
     })),
-    plotProfits: computePlotProfits({
-      plots,
-      expenses,
-      harvests: income,
-      sales,
-      refPrice: refPricePerKg,
-      zakatRp,
-    }).plots,
+    plotProfits: plotProfit.plots,
+    openingGrain: plotProfit.opening,
+    carry,
     activities: activities.map((a) => ({
       activityType: a.activity_type,
       title: a.title,

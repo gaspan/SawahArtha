@@ -11,10 +11,10 @@ import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { formatIDR } from '../utils/currency';
 import { formatDate } from '../utils/dateUtil';
 import { getDebtBalance, isOverdue } from '../database/debtService';
-import type { Debt } from '../database/debtService';
+import type { Debt, SeasonDebt } from '../database/debtService';
 
 interface Props {
-  debt: Debt;
+  debt: SeasonDebt;
   onPayment: (debt: Debt) => void;
   onEdit: (debt: Debt) => void;
   onDelete: (id: number) => void;
@@ -50,7 +50,11 @@ export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
               {isLoan ? '💳 Pinjaman' : '📤 Piutang'}
             </Text>
           </View>
-          {debt.is_settled ? (
+          {debt.carried_to ? (
+            <View style={styles.settledBadge}>
+              <Text style={styles.settledText}>Dibawa</Text>
+            </View>
+          ) : debt.is_settled ? (
             <View style={styles.settledBadge}>
               <Text style={styles.settledText}>Lunas</Text>
             </View>
@@ -60,6 +64,7 @@ export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
             </View>
           ) : null}
         </View>
+        {!debt.carried_to && (
         <View style={styles.typeRow}>
           <TouchableOpacity style={styles.editBtn} onPress={() => onEdit(debt)} activeOpacity={0.7}>
             <Text style={styles.editBtnText}>Edit</Text>
@@ -72,16 +77,21 @@ export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
             <Text style={styles.deleteBtnText}>Hapus</Text>
           </TouchableOpacity>
         </View>
+        )}
       </View>
 
       <Text style={styles.name}>{debt.counterparty}</Text>
+
+      {debt.carried_from ? (
+        <Text style={styles.dueDate}>Dibawa dari {debt.carried_from}</Text>
+      ) : null}
 
       <View style={styles.amountRow}>
         <View style={styles.amountBox}>
           <Text style={styles.amountLabel}>Pokok</Text>
           <Text style={styles.amountValue}>{formatIDR(debt.amount)}</Text>
         </View>
-        {debt.interest_rate > 0 && (
+        {debt.interest_rate > 0 && !debt.carried_to && (
           <View style={styles.amountBox}>
             <Text style={styles.amountLabel}>Bunga {debt.interest_rate}%/th</Text>
             <Text style={styles.amountValueSecondary}>
@@ -91,6 +101,12 @@ export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
         )}
       </View>
 
+      {debt.carried_to ? (
+        <Text style={styles.note}>
+          Sisa {formatIDR(debt.carried_remaining ?? 0)} dibawa ke {debt.carried_to}. Catat cicilan dan perubahannya
+          di musim itu.
+        </Text>
+      ) : (
       <View style={styles.progressSection}>
         <View style={styles.progressLabelRow}>
           <Text style={styles.progressLabel}>
@@ -117,6 +133,7 @@ export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
             : 'Lunas'}
         </Text>
       </View>
+      )}
 
       <Text style={styles.dueDate}>Tanggal: {formatDate(debt.date)}</Text>
 
@@ -130,7 +147,7 @@ export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
         <Text style={styles.note}>{debt.note}</Text>
       ) : null}
 
-      {!debt.is_settled && (
+      {!debt.is_settled && !debt.carried_to && (
         <TouchableOpacity
           style={styles.payBtn}
           onPress={() => onPayment(debt)}

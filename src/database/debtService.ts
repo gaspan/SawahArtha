@@ -27,6 +27,18 @@ export interface Debt {
   is_settled: number;
 }
 
+/** Hutang dilihat dari satu musim; satu catatan bisa dibawa melewati beberapa musim. */
+export interface SeasonDebt extends Debt {
+  /** Musim asal bila dibawa masuk ke musim ini */
+  carried_from: string | null;
+  /** Musim tujuan bila sudah dibawa keluar dari musim ini */
+  carried_to: string | null;
+  /** Sisa tagihan saat dibawa keluar */
+  carried_remaining: number | null;
+  /** Cicilan yang dibayar selama musim ini */
+  paid_in_season: number;
+}
+
 export interface DebtPayment {
   id: number;
   debt_id: number;
@@ -81,12 +93,19 @@ export interface DebtTotals {
   remaining: number;
 }
 
-export function sumDebts(debts: DebtBalanceInput[]): DebtTotals {
+/**
+ * Total untuk posisi kas satu musim. Uang pinjaman yang dibawa masuk sudah diterima di
+ * musim asalnya, jadi pokoknya tidak dihitung lagi sebagai kas masuk.
+ */
+export function sumDebts(
+  debts: (DebtBalanceInput &
+    Partial<Pick<SeasonDebt, 'carried_from' | 'carried_to' | 'carried_remaining' | 'paid_in_season'>>)[],
+): DebtTotals {
   return debts.reduce<DebtTotals>(
     (t, d) => ({
-      principal: t.principal + d.amount,
-      paid: t.paid + d.paid_amount,
-      remaining: t.remaining + getDebtBalance(d).remaining,
+      principal: t.principal + (d.carried_from ? 0 : d.amount),
+      paid: t.paid + (d.paid_in_season ?? d.paid_amount),
+      remaining: t.remaining + (d.carried_to ? d.carried_remaining ?? 0 : getDebtBalance(d).remaining),
     }),
     { principal: 0, paid: 0, remaining: 0 },
   );
@@ -171,43 +190,28 @@ export async function updateDebt(
   });
 }
 
+/** Hutang yang dicatat di musim ini maupun yang dibawa masuk dari musim lain. */
 export async function getDebts(
   db: SQLiteDatabase,
   seasonCode: string,
-  type?: Debt['type'],
-): Promise<Debt[]> {
-  if (type) {
-    return db.getAllAsync<Debt>(
-      'SELECT * FROM debts WHERE season_code = ? AND type = ? ORDER BY date DESC, id DESC',
-      [seasonCode, type],
-    );
-  }
-  return db.getAllAsync<Debt>(
-    'SELECT * FROM debts WHERE season_code = ? ORDER BY date DESC, id DESC',
+): Promise<SeasonDebt[]> {
+  // Cicilan tanpa season_code dibayar di musim asal hutangnya.
+  return db.getAllAsync<SeasonDebt>(
+    `SELECT d.*, ci.from_season AS carried_from, co.to_season AS carried_to, co.remaining AS carried_remaining,
+       CASE WHEN d.season_code = ?1
+         THEN d.paid_amount - COALESCE((SELECT SUM(amount) FROM debt_payments p
+           WHERE p.debt_id = d.id AND p.season_code <> ?1), 0)
+         ELSE COALESCE((SELECT SUM(amount) FROM debt_payments p
+           WHERE p.debt_id = d.id AND p.season_code = ?1), 0)
+       END AS paid_in_season
+     FROM debts d
+     LEFT JOIN debt_carryovers ci ON ci.debt_id = d.id AND ci.to_season = ?1
+     LEFT JOIN debt_carryovers co ON co.debt_id = d.id AND co.from_season = ?1
+     WHERE d.season_code = ?1 OR ci.id IS NOT NULL
+     GROUP BY d.id
+     ORDER BY d.date DESC, d.id DESC`,
     [seasonCode],
   );
-}
-
-export async function getTotalLoanIn(
-  db: SQLiteDatabase,
-  seasonCode: string,
-): Promise<number> {
-  const result = await db.getFirstAsync<{ total: number | null }>(
-    "SELECT SUM(amount) as total FROM debts WHERE season_code = ? AND type = 'loan_in'",
-    [seasonCode],
-  );
-  return result?.total ?? 0;
-}
-
-export async function getTotalLoanOut(
-  db: SQLiteDatabase,
-  seasonCode: string,
-): Promise<number> {
-  const result = await db.getFirstAsync<{ total: number | null }>(
-    "SELECT SUM(amount) as total FROM debts WHERE season_code = ? AND type = 'loan_out'",
-    [seasonCode],
-  );
-  return result?.total ?? 0;
 }
 
 export async function addPayment(
@@ -221,8 +225,9 @@ export async function addPayment(
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      'INSERT INTO debt_payments (debt_id, amount, payment_date, note) VALUES (?, ?, ?, ?)',
-      [debtId, amount, paymentDate, note || null],
+      `INSERT INTO debt_payments (debt_id, amount, payment_date, note, season_code)
+       VALUES (?, ?, ?, ?, (SELECT to_season FROM debt_carryovers WHERE debt_id = ? ORDER BY id DESC LIMIT 1))`,
+      [debtId, amount, paymentDate, note || null, debtId],
     );
 
     await db.runAsync(
@@ -259,18 +264,7 @@ export async function deleteDebt(
 ): Promise<void> {
   await db.withTransactionAsync(async () => {
     await db.runAsync('DELETE FROM debt_payments WHERE debt_id = ?', [id]);
+    await db.runAsync('DELETE FROM debt_carryovers WHERE debt_id = ?', [id]);
     await db.runAsync('DELETE FROM debts WHERE id = ?', [id]);
   });
-}
-
-export async function getOverdueCount(
-  db: SQLiteDatabase,
-  seasonCode: string,
-): Promise<number> {
-  const today = toLocalDateString();
-  const result = await db.getFirstAsync<{ count: number }>(
-    'SELECT COUNT(*) as count FROM debts WHERE season_code = ? AND is_settled = 0 AND due_date IS NOT NULL AND due_date < ?',
-    [seasonCode, today],
-  );
-  return result?.count ?? 0;
 }

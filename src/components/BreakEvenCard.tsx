@@ -32,7 +32,7 @@ export default function BreakEvenCard({
   const gap = totalExpenses - totalRevenue;
   const kgNeeded = avgOrRefPrice > 0 ? gap / avgOrRefPrice : 0;
 
-  const safeRecoveryPct = Math.min(recoveryPct, 100);
+  const safeRecoveryPct = Math.max(0, Math.min(recoveryPct, 100));
 
   return (
     <View style={styles.card}>

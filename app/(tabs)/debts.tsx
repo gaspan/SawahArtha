@@ -30,6 +30,8 @@ export default function DebtsScreen() {
     debts,
     totalLoanIn,
     totalLoanOut,
+    loanInTotals,
+    loanOutTotals,
     overdueCount,
     isLoading,
     addDebt,
@@ -83,12 +85,14 @@ export default function DebtsScreen() {
             <Text style={[styles.summaryValue, { color: colors.danger }]}>
               {formatIDR(totalLoanIn)}
             </Text>
+            <Text style={styles.summaryRemaining}>Sisa {formatIDR(loanInTotals.remaining)}</Text>
           </View>
           <View style={[styles.summaryBox, { backgroundColor: colors.infoLight }]}>
             <Text style={styles.summaryLabel}>Piutang Keluar</Text>
             <Text style={[styles.summaryValue, { color: colors.info }]}>
               {formatIDR(totalLoanOut)}
             </Text>
+            <Text style={styles.summaryRemaining}>Sisa {formatIDR(loanOutTotals.remaining)}</Text>
           </View>
         </View>
 
@@ -243,6 +247,11 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../../src/constants/
   summaryValue: {
     fontSize: fs.lg,
     fontWeight: FONT_WEIGHT.bold,
+  },
+  summaryRemaining: {
+    fontSize: fs.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
   },
   overdueBanner: {
     backgroundColor: colors.dangerLight,

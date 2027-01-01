@@ -7,12 +7,12 @@ import { useSQLiteContext } from 'expo-sqlite';
 import {
   getAllSeasons,
   getActiveSeason,
-  addSeason as addSeasonDB,
   setActiveSeason as setActiveSeasonDB,
   updateSeasonLandSize as updateSeasonLandSizeDB,
   updateSeasonRefPrice as updateSeasonRefPriceDB,
   type Season,
 } from '../database/seasonService';
+import { startSeason, type CarrySelection } from '../database/carryoverService';
 import { seedDefaultBudgets } from '../database/budgetService';
 
 interface SeasonContextType {
@@ -20,7 +20,8 @@ interface SeasonContextType {
   seasons: Season[];
   isLoading: boolean;
   switchSeason: (seasonCode: string) => Promise<void>;
-  createNewSeason: (seasonCode: string, landSizeM2: number) => Promise<void>;
+  /** Buat musim baru; saldo terpilih dibawa dari musim yang sedang dibuka. */
+  createNewSeason: (seasonCode: string, landSizeM2: number, carry: CarrySelection) => Promise<void>;
   updateLandSize: (seasonCode: string, landSizeM2: number) => Promise<void>;
   updateRefPrice: (seasonCode: string, refPrice: number) => Promise<void>;
   refreshSeasons: () => Promise<void>;
@@ -89,9 +90,9 @@ export function SeasonProvider({ children }: { children: ReactNode }) {
     }
   }, [db, refreshSeasons]);
 
-  const createNewSeason = useCallback(async (seasonCode: string, landSizeM2: number) => {
+  const createNewSeason = useCallback(async (seasonCode: string, landSizeM2: number, carry: CarrySelection) => {
     try {
-      await addSeasonDB(db, seasonCode, landSizeM2);
+      await startSeason(db, { seasonCode, landSizeM2, fromSeason: selectedSeason, carry });
       await seedDefaultBudgets(db, seasonCode, landSizeM2);
       setSelectedSeason(seasonCode);
       await refreshSeasons();
@@ -99,7 +100,7 @@ export function SeasonProvider({ children }: { children: ReactNode }) {
       console.error('Error creating season:', error);
       throw error;
     }
-  }, [db, refreshSeasons]);
+  }, [db, selectedSeason, refreshSeasons]);
 
   const updateLandSize = useCallback(async (seasonCode: string, landSizeM2: number) => {
     try {

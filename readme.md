@@ -25,6 +25,12 @@ Aplikasi ini dibangun menggunakan tumpukan teknologi modern untuk memastikan sta
 ### 1. Manajemen Musim Tanam Dinamis (Data Isolation)
 Semua pencatatan pengeluaran, pemasukan, penjualan, piutang/hutang, dan anggaran dikelompokkan berdasarkan kode musim tanam (misalnya: `MT-2026-1`). Anda dapat membuat musim baru melalui tombol **"Mulai Musim Tanam Baru"**, yang secara otomatis menonaktifkan musim lama dan membuka lembaran baru tanpa menghapus riwayat data musim-musim sebelumnya di database SQLite.
 
+**Bawa saldo ke musim baru**: saat membuat musim baru, saldo musim yang sedang dibuka bisa ikut dibawa (tiap pilihan bisa dimatikan):
+*   **Petak lahan**: disalin beserta lokasinya.
+*   **Sisa gabah**: pindah ke stok musim baru dengan nilai harga acuan saat itu. Laba musim lama tidak berubah, musim baru hanya mendapat selisih harganya, dan zakat tidak dihitung dua kali (`src/utils/seasonStock.ts`).
+*   **Hutang & piutang belum lunas**: tetap satu catatan. Cicilan berikutnya masuk kas musim baru, posisi musim lama tidak berubah (`src/database/carryoverService.ts`).
+*   Pengeluaran dan penjualan yang belum dibayar tetap di musim asalnya.
+
 *   **Edit Luas Lahan Inline**: Ukuran luas lahan dapat diedit langsung pada dashboard untuk memperbarui kalkulasi produktivitas secara instan.
 *   **Harga Referensi Jual (Rp/kg)**: Harga jual gabah per kilogram dapat diatur per musim, digunakan sebagai dasar estimasi pendapatan gabah yang belum dijual dan perhitungan kartu potensi harga jual (Break-Even & Simulasi Harga).
 

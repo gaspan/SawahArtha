@@ -3,7 +3,8 @@
  * Tier: Laporan PDF/Cetak ringkasan musim.
  */
 
-import type { PlotProfit } from './plotProfit';
+import type { OpeningGrainProfit, PlotProfit } from './plotProfit';
+import type { SeasonCarry } from './seasonStock';
 
 export interface PdfBudgetRow {
   category: string;
@@ -17,6 +18,9 @@ export interface PdfDebtRow {
   counterparty: string;
   amount: number;
   paidAmount: number;
+  remaining?: number;
+  /** Asal/tujuan bila dibawa antar musim */
+  carryNote?: string;
   dueDate: string | null;
 }
 
@@ -54,6 +58,8 @@ export interface PdfReportData {
   debts: PdfDebtRow[];
   plots: Array<{ name: string; landSizeM2: number; note: string | null }>;
   plotProfits?: PlotProfit[];
+  openingGrain?: OpeningGrainProfit | null;
+  carry?: SeasonCarry;
   activities: Array<{
     activityType: string;
     title: string;
@@ -107,6 +113,12 @@ export function buildReportHtml(data: PdfReportData): string {
     ['Hasil Bersih GKG', kg(t.totalGKG)],
     ['Biaya Gacong', kg(t.totalGacongWeight)],
     ['Pendapatan Terjual', rupiah(t.totalRevenue)],
+    ...(data.carry && data.carry.openingGkg > 0
+      ? [[`Gabah Bawaan dari ${esc(data.carry.openingFrom)}`, `${kg(data.carry.openingGkg)} (nilai awal ${rupiah(data.carry.openingGkg * data.carry.openingPrice)}, dikurangkan)`]]
+      : []),
+    ...(data.carry && data.carry.carriedOutGkg > 0
+      ? [[`Gabah Dibawa ke ${esc(data.carry.carriedTo)}`, `${kg(data.carry.carriedOutGkg)} (${rupiah(data.carry.carriedOutValue)})`]]
+      : []),
     ['Estimasi Pendapatan Total', rupiah(t.totalRevenueEstimate)],
     ['HPP per kg', rupiah(t.hppPerKg)],
     ['Zakat (kg)', kg(t.zakatKg)],
@@ -124,9 +136,10 @@ export function buildReportHtml(data: PdfReportData): string {
 
   const debtRows = data.debts.map((d) => [
     d.type === 'loan_in' ? 'Hutang' : 'Piutang',
-    esc(d.counterparty),
+    esc(d.counterparty) + (d.carryNote ? ` (${esc(d.carryNote)})` : ''),
     rupiah(d.amount),
     rupiah(d.paidAmount),
+    d.remaining === undefined ? '—' : rupiah(d.remaining),
     d.dueDate ? esc(d.dueDate) : '—',
   ]);
 
@@ -144,6 +157,11 @@ export function buildReportHtml(data: PdfReportData): string {
     rupiah(p.zakatRp),
     rupiah(p.profit),
   ]);
+
+  if (data.openingGrain) {
+    const g = data.openingGrain;
+    plotProfitRows.push(['Gabah bawaan', kg(g.gkg), rupiah(g.soldRevenue + g.unsoldValue), rupiah(g.cost), '—', rupiah(g.profit)]);
+  }
 
   const activityRows = data.activities.map((a) => [
     esc(a.date),
@@ -216,7 +234,7 @@ export function buildReportHtml(data: PdfReportData): string {
   ${data.budgets.length ? table(['Kategori', 'Anggaran', 'Realisasi', 'Terpakai'], budgetRows) : '<div class="empty">Tidak ada data anggaran.</div>'}
 
   <h2>Hutang & Piutang</h2>
-  ${data.debts.length ? table(['Jenis', 'Lawan Transaksi', 'Pokok', 'Terbayar', 'Jatuh Tempo'], debtRows) : '<div class="empty">Tidak ada data hutang/piutang.</div>'}
+  ${data.debts.length ? table(['Jenis', 'Lawan Transaksi', 'Pokok', 'Terbayar', 'Sisa', 'Jatuh Tempo'], debtRows) : '<div class="empty">Tidak ada data hutang/piutang.</div>'}
 
   <h2>Petak Lahan</h2>
   ${data.plots.length ? table(['Nama', 'Luas', 'Catatan'], plotRows) : '<div class="empty">Belum ada petak lahan.</div>'}

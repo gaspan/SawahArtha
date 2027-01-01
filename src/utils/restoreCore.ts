@@ -38,6 +38,11 @@ const ROW_TABLES: TableSpec[] = [
     refs: [{ column: 'debt_id', table: 'debts', required: true }],
     anchors: ['debt_id', 'payment_date', 'amount'],
   },
+  {
+    name: 'debt_carryovers',
+    refs: [{ column: 'debt_id', table: 'debts', required: true }],
+    anchors: ['debt_id', 'from_season', 'to_season'],
+  },
   { name: 'farming_activities', refs: [PLOT_REF, PLANTING_REF], anchors: ['season_code', 'date', 'title'] },
   { name: 'diary_photos', refs: [PLOT_REF], anchors: ['season_code', 'taken_at'] },
   {

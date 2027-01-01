@@ -6,16 +6,31 @@
  * - biaya dan panen: menurut luas petak;
  * - penjualan dan sisa gabah: menurut gabah petak yang belum terjual lewat catatan per petak;
  * - zakat: menurut hasil panen (GKG).
+ *
+ * Gabah bawaan musim lalu berdiri sendiri (`opening`), bukan hasil petak musim ini.
+ * Penjualan tanpa petak menghabiskan gabah bawaan dulu, baru gabah panen.
  */
+import type { SeasonCarry } from './seasonStock';
+
 export interface PlotProfitInput {
   plots: { id: number; name: string; land_size_m2: number }[];
   expenses: { amount: number; plot_id: number | null }[];
   harvests: { gkg_weight: number; plot_id: number | null }[];
-  sales: { gkg_sold: number; total_revenue: number; plot_id: number | null }[];
+  sales: { gkg_sold: number; total_revenue: number; plot_id: number | null; date?: string }[];
   /** Harga taksiran gabah yang belum terjual */
   refPrice: number;
   /** Zakat satu musim (Rp) */
   zakatRp: number;
+  carry?: SeasonCarry;
+}
+
+export interface OpeningGrainProfit {
+  gkg: number;
+  soldRevenue: number;
+  unsoldValue: number;
+  /** Nilai gabah saat dibawa dari musim lalu */
+  cost: number;
+  profit: number;
 }
 
 export interface PlotProfit {
@@ -42,6 +57,8 @@ export interface PlotProfit {
 
 export interface PlotProfitReport {
   plots: PlotProfit[];
+  /** Gabah bawaan musim lalu; null bila tidak ada */
+  opening: OpeningGrainProfit | null;
   /** Yang dicatat tanpa petak dan karena itu dibagi */
   shared: { cost: number; gkg: number; revenue: number };
   /** Ada petak tanpa luas, sehingga tidak kebagian biaya bersama */
@@ -80,8 +97,46 @@ export function computePlotProfits(input: PlotProfitInput): PlotProfitReport {
   const harvest = group(input.harvests, (h) => h.gkg_weight);
   const soldKg = group(input.sales, (s) => s.gkg_sold);
   const soldRp = group(input.sales, (s) => s.total_revenue);
+
+  const openingGkg = input.carry?.openingGkg ?? 0;
+  let openingLeft = openingGkg;
+  let openingSoldRevenue = 0;
+  const looseSales = input.sales
+    .filter((s) => s.plot_id == null || !indexOf.has(s.plot_id))
+    .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+  for (const sale of looseSales) {
+    const kg = Math.min(openingLeft, sale.gkg_sold);
+    if (kg <= 0) continue;
+    const revenue = (sale.total_revenue * kg) / sale.gkg_sold;
+    openingLeft -= kg;
+    openingSoldRevenue += revenue;
+    soldKg.shared -= kg;
+    soldRp.shared -= revenue;
+  }
+
+  // Sisa stok sebelum sebagian dibawa ke musim berikutnya, dan nilainya
+  const stockLeft = Math.max(
+    0,
+    openingLeft + sum(harvest.own) + harvest.shared - sum(soldKg.own) - soldKg.shared
+  );
+  const stockValue =
+    (input.carry?.carriedOutValue ?? 0) +
+    Math.max(0, stockLeft - (input.carry?.carriedOutGkg ?? 0)) * refPrice;
+  const openingUnsoldValue = stockLeft > 0 ? (stockValue * Math.min(openingLeft, stockLeft)) / stockLeft : 0;
+  const openingCost = openingGkg * (input.carry?.openingPrice ?? 0);
+  const opening: OpeningGrainProfit | null =
+    openingGkg > 0
+      ? {
+          gkg: openingGkg,
+          soldRevenue: openingSoldRevenue,
+          unsoldValue: openingUnsoldValue,
+          cost: openingCost,
+          profit: openingSoldRevenue + openingUnsoldValue - openingCost,
+        }
+      : null;
+
   const shared = { cost: cost.shared, gkg: harvest.shared, revenue: soldRp.shared };
-  if (n === 0) return { plots: [], shared, missingArea: false };
+  if (n === 0) return { plots: [], opening, shared, missingArea: false };
 
   const areas = plots.map((p) => Math.max(0, p.land_size_m2 || 0));
   const byArea = shares(n, areas);
@@ -89,10 +144,10 @@ export function computePlotProfits(input: PlotProfitInput): PlotProfitReport {
   const byHarvest = shares(n, gkg, areas);
   const byStock = shares(n, gkg.map((kg, i) => Math.max(0, kg - soldKg.own[i])), gkg, areas);
 
-  const totalSoldKg = sum(soldKg.own) + soldKg.shared;
-  const totalUnsoldValue = Math.max(0, sum(gkg) - totalSoldKg) * refPrice;
+  const totalUnsoldValue = stockValue - openingUnsoldValue;
 
   return {
+    opening,
     shared,
     missingArea: areas.some((a) => a === 0),
     plots: plots.map((p, i) => {

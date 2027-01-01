@@ -43,10 +43,13 @@ import QuickFeed, { type FeedTransaction } from '../../src/components/QuickFeed'
 import BudgetCard from '../../src/components/BudgetCard';
 import BudgetEditModal from '../../src/components/BudgetEditModal';
 import BudgetLogModal from '../../src/components/BudgetLogModal';
+import CarryInfoCard from '../../src/components/CarryInfoCard';
 import CashPositionCard from '../../src/components/CashPositionCard';
 import { useDebts } from '../../src/hooks/useDebts';
 import PlotCard from '../../src/components/PlotCard';
 import PlotProfitCard from '../../src/components/PlotProfitCard';
+import { computeSeasonStock, getSeasonCarry } from '../../src/utils/seasonStock';
+import type { CarrySelection } from '../../src/database/carryoverService';
 import { computePlotProfits } from '../../src/utils/plotProfit';
 import PlotModal from '../../src/components/PlotModal';
 import { usePlots } from '../../src/hooks/usePlots';
@@ -103,8 +106,18 @@ export default function DashboardScreen() {
   const landSizeM2 = currentSeasonObj?.land_size_m2 ?? 1400;
   const refPrice = resolveRefPrice(currentSeasonObj?.ref_price_per_kg, avgPricePerKg);
   const valuationPrice = resolveValuationPrice(avgPricePerKg, refPrice);
-  const unsoldGKG = Math.max(0, totalGKG - totalGKGSold);
-  const totalRevenueEstimate = totalRevenue + (unsoldGKG * refPrice);
+  const seasonCarry = useMemo(() => getSeasonCarry(seasons, selectedSeason), [seasons, selectedSeason]);
+  const {
+    unsoldGkg: unsoldGKG,
+    realizedRevenue,
+    revenueEstimate: totalRevenueEstimate,
+  } = computeSeasonStock({
+    harvestedGkg: totalGKG,
+    soldGkg: totalGKGSold,
+    salesRevenue: totalRevenue,
+    refPrice,
+    carry: seasonCarry,
+  });
   const zakatSummary = getZakatSummary(totalGKG, valuationPrice);
   // Kas riil hanya menghitung zakat dari harga jual nyata, bukan taksiran sebelum ada penjualan.
   const cashZakatRp = calculateZakatRupiah(zakatSummary.zakatKg, avgPricePerKg);
@@ -124,8 +137,9 @@ export default function DashboardScreen() {
         sales,
         refPrice,
         zakatRp: zakatSummary.zakatRp,
+        carry: seasonCarry,
       }),
-    [plots, expenses, incomeRecords, sales, refPrice, zakatSummary.zakatRp]
+    [plots, expenses, incomeRecords, sales, refPrice, zakatSummary.zakatRp, seasonCarry]
   );
   const [plotModalVisible, setPlotModalVisible] = useState(false);
   const [editingPlot, setEditingPlot] = useState<Plot | null>(null);
@@ -198,12 +212,12 @@ export default function DashboardScreen() {
     setRefreshing(false);
   }, [refreshExpenses, refreshIncome, refreshSales, refreshMetrics, refreshBudgets, refreshDebts, refreshPlots]);
 
-  const handleNewSeason = async (seasonCode: string, landSizeM2: number) => {
+  const handleNewSeason = async (seasonCode: string, landSizeM2: number, carry: CarrySelection) => {
     try {
-      await createNewSeason(seasonCode, landSizeM2);
+      await createNewSeason(seasonCode, landSizeM2, carry);
       setShowNewSeasonModal(false);
     } catch (error) {
-      // Error handled in context
+      Alert.alert('Gagal', 'Musim baru gagal dibuat. Data musim lama tidak berubah.');
     }
   };
 
@@ -287,6 +301,8 @@ export default function DashboardScreen() {
           </View>
         ) : (
           <>
+            <CarryInfoCard carry={seasonCarry} />
+
             {/* Zona Keuangan Utama */}
             <ProfitWaterfallCard
               totalRevenue={totalRevenueEstimate}
@@ -365,7 +381,7 @@ export default function DashboardScreen() {
                   refPricePerKg={refPrice}
                   onUpdateRefPrice={handleUpdateRefPrice}
                   totalExpenses={totalExpenses}
-                  totalRevenueSold={totalRevenue}
+                  totalRevenueSold={realizedRevenue}
                   totalRevenueEstimate={totalRevenueEstimate}
                   zakatRp={zakatSummary.zakatRp}
                 />
@@ -373,7 +389,7 @@ export default function DashboardScreen() {
                 <PriceSimulatorCard
                   unsoldKgGKG={unsoldGKG}
                   totalExpenses={totalExpenses}
-                  totalRevenueSold={totalRevenue}
+                  totalRevenueSold={realizedRevenue}
                   zakatRp={zakatSummary.zakatRp}
                   minPrice={hpp}
                   maxPrice={hpp * 2}

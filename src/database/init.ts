@@ -210,6 +210,31 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_debt_payments_debt ON debt_payments(debt_id);
   `);
 
+  // Migrate: bawa saldo ke musim baru (gabah bawaan, hutang lintas musim)
+  for (const ddl of [
+    'ALTER TABLE seasons ADD COLUMN opening_gkg REAL DEFAULT 0',
+    'ALTER TABLE seasons ADD COLUMN opening_price REAL DEFAULT 0',
+    'ALTER TABLE seasons ADD COLUMN opening_from TEXT',
+    'ALTER TABLE debt_payments ADD COLUMN season_code TEXT',
+  ]) {
+    try {
+      await db.execAsync(ddl);
+    } catch (error) {
+      // Column already exists
+    }
+  }
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS debt_carryovers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      debt_id INTEGER NOT NULL,
+      from_season TEXT NOT NULL,
+      to_season TEXT NOT NULL,
+      remaining REAL NOT NULL,
+      date TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_debt_carryovers_debt ON debt_carryovers(debt_id);
+  `);
+
   // Migrate: sales table (split penjualan dari income)
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS sales (

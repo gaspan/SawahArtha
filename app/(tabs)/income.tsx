@@ -25,6 +25,7 @@ import StockCard from '../../src/components/StockCard';
 import SalesForm from '../../src/components/SalesForm';
 import SalesList from '../../src/components/SalesList';
 import ZakatSection from '../../src/components/ZakatSection';
+import { computeSeasonStock, getSeasonCarry } from '../../src/utils/seasonStock';
 import { useSeason } from '../../src/context/SeasonContext';
 import EditSheet from '../../src/components/EditSheet';
 import type { Income, IncomeUpdate } from '../../src/database/incomeService';
@@ -76,8 +77,17 @@ export default function IncomeScreen() {
   );
   const valuationPrice = resolveValuationPrice(avgPricePerKg, refPrice);
   const zakatSummary = getZakatSummary(totalGKG, valuationPrice);
-  const stockRemaining = Math.max(0, totalGKG - totalGKGSold);
-  const netRevenue = totalRevenue + stockRemaining * refPrice - zakatSummary.zakatRp;
+  const carry = getSeasonCarry(seasons, selectedSeason);
+  const { unsoldGkg: stockRemaining, revenueEstimate } = computeSeasonStock({
+    harvestedGkg: totalGKG,
+    soldGkg: totalGKGSold,
+    salesRevenue: totalRevenue,
+    refPrice,
+    carry,
+  });
+  const netRevenue = revenueEstimate - zakatSummary.zakatRp;
+  // Bagian stok keluar yang harus ditutup oleh panen musim ini
+  const neededFromHarvest = Math.max(0, totalGKGSold + carry.carriedOutGkg - carry.openingGkg);
   const gacongValueRp = totalGacongWeight * valuationPrice;
 
   useFocusEffect(
@@ -117,10 +127,10 @@ export default function IncomeScreen() {
       }
     };
     const newTotal = totalGKG - oldGKG + data.gkg_weight;
-    if (data.gkg_weight < oldGKG && newTotal < totalGKGSold) {
+    if (data.gkg_weight < oldGKG && newTotal < neededFromHarvest) {
       Alert.alert(
         'Perhatian',
-        `Total GKG menjadi ${newTotal.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg, lebih kecil dari yang sudah terjual (${totalGKGSold.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg). Tetap simpan?`,
+        `Total GKG menjadi ${newTotal.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg, lebih kecil dari yang sudah terjual atau dibawa ke musim lain (${neededFromHarvest.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg). Tetap simpan?`,
         [
           { text: 'Batal', style: 'cancel' },
           { text: 'Simpan', onPress: save },
@@ -198,7 +208,7 @@ export default function IncomeScreen() {
           </View>
         )}
 
-        <StockCard totalGKG={totalGKG} totalGKPSold={totalGKGSold} />
+        <StockCard totalGKG={totalGKG} totalGKPSold={totalGKGSold} remaining={stockRemaining} carry={carry} />
 
         <View style={styles.subTabRow}>
           <TouchableOpacity
@@ -234,7 +244,7 @@ export default function IncomeScreen() {
               <Text style={styles.sectionTitle}>Riwayat Panen ({incomeRecords.length})</Text>
               <IncomeList
                 records={incomeRecords}
-                totalGKGSold={totalGKGSold}
+                totalGKGSold={neededFromHarvest}
                 onDelete={deleteIncome}
                 onUpdateGKG={updateIncomeGKG}
                 onEdit={setEditingIncome}
@@ -271,7 +281,15 @@ export default function IncomeScreen() {
           <SalesForm
             key={editingSale.id}
             initial={editingSale}
-            stockRemaining={Math.max(0, totalGKG - totalGKGSold + editingSale.gkg_sold)}
+            stockRemaining={
+              computeSeasonStock({
+                harvestedGkg: totalGKG,
+                soldGkg: totalGKGSold - editingSale.gkg_sold,
+                salesRevenue: 0,
+                refPrice: 0,
+                carry,
+              }).unsoldGkg
+            }
             onSubmit={handleUpdateSale}
           />
         )}

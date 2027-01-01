@@ -26,7 +26,7 @@ const rp = (n: number) => (n < 0 ? `−${formatIDR(Math.abs(Math.round(n)))}` : 
 export default function PlotProfitCard({ report, landSizeM2 }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const [openId, setOpenId] = useState<number | null>(null);
+  const [openId, setOpenId] = useState<number | 'opening' | null>(null);
 
   if (report.plots.length === 0) return null;
 
@@ -96,6 +96,41 @@ export default function PlotProfitCard({ report, landSizeM2 }: Props) {
           </View>
         );
       })}
+
+      {report.opening && (
+        <View style={styles.plot}>
+          <TouchableOpacity
+            style={styles.plotHeader}
+            onPress={() => setOpenId(openId === 'opening' ? null : 'opening')}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Rincian laba gabah bawaan"
+            accessibilityState={{ expanded: openId === 'opening' }}
+          >
+            <View style={styles.plotInfo}>
+              <Text style={styles.plotName}>Gabah bawaan</Text>
+              <Text style={styles.plotMeta}>{num(report.opening.gkg)} kg GKG dari musim lalu</Text>
+            </View>
+            <View style={styles.plotValue}>
+              <Text
+                style={[styles.profit, { color: report.opening.profit >= 0 ? colors.success : colors.danger }]}
+              >
+                {rp(report.opening.profit)}
+              </Text>
+              <Text style={styles.plotMeta}>selisih harga</Text>
+            </View>
+            <Text style={styles.chevron}>{openId === 'opening' ? '▲' : '▼'}</Text>
+          </TouchableOpacity>
+          {openId === 'opening' && (
+            <View style={styles.details}>
+              <Detail styles={styles} label="Gabah terjual" value={rp(report.opening.soldRevenue)} />
+              <Detail styles={styles} label="Gabah belum terjual (taksiran)" value={rp(report.opening.unsoldValue)} />
+              <Detail styles={styles} label="Nilai saat dibawa" value={rp(-report.opening.cost)} />
+              <Detail styles={styles} label="Selisih" value={rp(report.opening.profit)} bold />
+            </View>
+          )}
+        </View>
+      )}
 
       {hasShared && (
         <Text style={styles.note}>
