@@ -5,6 +5,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildReportHtml, type PdfReportData } from './pdfHtml';
+import { computePlotProfits } from './plotProfit';
 
 function makeData(overrides: Partial<PdfReportData> = {}): PdfReportData {
   return {
@@ -69,6 +70,10 @@ describe('buildReportHtml', () => {
     assert.match(html, /Beli Pupuk/);
     assert.match(html, /Penjualan Gabah/);
     assert.match(html, /Toko Tani/);
+  });
+
+  it('pinjaman masuk berlabel Hutang, bukan Piutang', () => {
+    assert.match(buildReportHtml(makeData()), /<td[^>]*>Hutang<\/td>\s*<td[^>]*>Budi/);
   });
 
   it('menampilkan placeholder untuk data kosong (bukan tabel kosong)', () => {
@@ -140,5 +145,21 @@ describe('buildReportHtml', () => {
     const html = buildReportHtml(makeData({ harvests: [] }));
     assert.match(html, /Riwayat Panen/);
     assert.match(html, /Tidak ada data panen/);
+  });
+
+  it('mencantumkan laba per petak hanya bila ada datanya', () => {
+    assert.doesNotMatch(buildReportHtml(makeData()), /Laba per Petak/);
+    const { plots } = computePlotProfits({
+      plots: [{ id: 1, name: 'Petak <A>', land_size_m2: 700 }],
+      expenses: [{ amount: 1_000_000, plot_id: null }],
+      harvests: [{ gkg_weight: 500, plot_id: 1 }],
+      sales: [],
+      refPrice: 5000,
+      zakatRp: 0,
+    });
+    const html = buildReportHtml(makeData({ plotProfits: plots }));
+    assert.match(html, /Laba per Petak/);
+    assert.match(html, /Petak &lt;A&gt;/);
+    assert.match(html, /Rp 1.500.000/);
   });
 });

@@ -1,28 +1,30 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useSeason } from '../context/SeasonContext';
 import {
   getDebts,
-  getTotalLoanIn,
-  getTotalLoanOut,
-  getOverdueCount,
+  isOverdue,
   addDebt as addDebtDB,
   addPayment as addPaymentDB,
+  updateDebt as updateDebtDB,
   deleteDebt as deleteDebtDB,
-  type Debt,
+  sumDebts,
+  type SeasonDebt,
+  type DebtTotals,
   type DebtInput,
   type DebtPayment,
 } from '../database/debtService';
 
 interface UseDebtsReturn {
-  debts: Debt[];
-  loanIn: Debt[];
-  loanOut: Debt[];
+  debts: SeasonDebt[];
   totalLoanIn: number;
   totalLoanOut: number;
+  loanInTotals: DebtTotals;
+  loanOutTotals: DebtTotals;
   overdueCount: number;
   isLoading: boolean;
   addDebt: (debt: Omit<DebtInput, 'season_code'>) => Promise<void>;
+  updateDebt: (id: number, debt: Required<Omit<DebtInput, 'season_code'>>) => Promise<void>;
   addPayment: (debtId: number, amount: number, paymentDate: string, note?: string) => Promise<void>;
   deleteDebt: (id: number) => Promise<void>;
   refreshDebts: () => Promise<void>;
@@ -31,30 +33,12 @@ interface UseDebtsReturn {
 export function useDebts(): UseDebtsReturn {
   const db = useSQLiteContext();
   const { selectedSeason } = useSeason();
-  const [debts, setDebts] = useState<Debt[]>([]);
-  const [loanIn, setLoanIn] = useState<Debt[]>([]);
-  const [loanOut, setLoanOut] = useState<Debt[]>([]);
-  const [totalLoanIn, setTotalLoanIn] = useState(0);
-  const [totalLoanOut, setTotalLoanOut] = useState(0);
-  const [overdueCount, setOverdueCount] = useState(0);
+  const [debts, setDebts] = useState<SeasonDebt[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshDebts = useCallback(async () => {
     try {
-      const [all, loanInData, loanOutData, totalIn, totalOut, overdue] = await Promise.all([
-        getDebts(db, selectedSeason),
-        getDebts(db, selectedSeason, 'loan_in'),
-        getDebts(db, selectedSeason, 'loan_out'),
-        getTotalLoanIn(db, selectedSeason),
-        getTotalLoanOut(db, selectedSeason),
-        getOverdueCount(db, selectedSeason),
-      ]);
-      setDebts(all);
-      setLoanIn(loanInData);
-      setLoanOut(loanOutData);
-      setTotalLoanIn(totalIn);
-      setTotalLoanOut(totalOut);
-      setOverdueCount(overdue);
+      setDebts(await getDebts(db, selectedSeason));
     } catch (error) {
       console.error('Error fetching debts:', error);
     } finally {
@@ -74,6 +58,14 @@ export function useDebts(): UseDebtsReturn {
     [db, selectedSeason, refreshDebts],
   );
 
+  const updateDebt = useCallback(
+    async (id: number, debt: Required<Omit<DebtInput, 'season_code'>>) => {
+      await updateDebtDB(db, id, debt);
+      await refreshDebts();
+    },
+    [db, refreshDebts],
+  );
+
   const addPayment = useCallback(
     async (debtId: number, amount: number, paymentDate: string, note?: string) => {
       await addPaymentDB(db, debtId, amount, paymentDate, note);
@@ -90,15 +82,24 @@ export function useDebts(): UseDebtsReturn {
     [db, refreshDebts],
   );
 
+  const loanIn = useMemo(() => debts.filter((d) => d.type === 'loan_in'), [debts]);
+  const loanOut = useMemo(() => debts.filter((d) => d.type === 'loan_out'), [debts]);
+  const loanInTotals = useMemo(() => sumDebts(loanIn), [loanIn]);
+  const loanOutTotals = useMemo(() => sumDebts(loanOut), [loanOut]);
+  const totalLoanIn = useMemo(() => loanIn.reduce((t, d) => t + d.amount, 0), [loanIn]);
+  const totalLoanOut = useMemo(() => loanOut.reduce((t, d) => t + d.amount, 0), [loanOut]);
+  const overdueCount = debts.filter((d) => !d.is_settled && !d.carried_to && isOverdue(d.due_date)).length;
+
   return {
     debts,
-    loanIn,
-    loanOut,
     totalLoanIn,
     totalLoanOut,
+    loanInTotals,
+    loanOutTotals,
     overdueCount,
     isLoading,
     addDebt,
+    updateDebt,
     addPayment,
     deleteDebt,
     refreshDebts,

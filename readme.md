@@ -25,6 +25,12 @@ Aplikasi ini dibangun menggunakan tumpukan teknologi modern untuk memastikan sta
 ### 1. Manajemen Musim Tanam Dinamis (Data Isolation)
 Semua pencatatan pengeluaran, pemasukan, penjualan, piutang/hutang, dan anggaran dikelompokkan berdasarkan kode musim tanam (misalnya: `MT-2026-1`). Anda dapat membuat musim baru melalui tombol **"Mulai Musim Tanam Baru"**, yang secara otomatis menonaktifkan musim lama dan membuka lembaran baru tanpa menghapus riwayat data musim-musim sebelumnya di database SQLite.
 
+**Bawa saldo ke musim baru**: saat membuat musim baru, saldo musim yang sedang dibuka bisa ikut dibawa (tiap pilihan bisa dimatikan):
+*   **Petak lahan**: disalin beserta lokasinya.
+*   **Sisa gabah**: pindah ke stok musim baru dengan nilai harga acuan saat itu. Laba musim lama tidak berubah, musim baru hanya mendapat selisih harganya, dan zakat tidak dihitung dua kali (`src/utils/seasonStock.ts`).
+*   **Hutang & piutang belum lunas**: tetap satu catatan. Cicilan berikutnya masuk kas musim baru, posisi musim lama tidak berubah (`src/database/carryoverService.ts`).
+*   Pengeluaran dan penjualan yang belum dibayar tetap di musim asalnya.
+
 *   **Edit Luas Lahan Inline**: Ukuran luas lahan dapat diedit langsung pada dashboard untuk memperbarui kalkulasi produktivitas secara instan.
 *   **Harga Referensi Jual (Rp/kg)**: Harga jual gabah per kilogram dapat diatur per musim, digunakan sebagai dasar estimasi pendapatan gabah yang belum dijual dan perhitungan kartu potensi harga jual (Break-Even & Simulasi Harga).
 
@@ -106,7 +112,7 @@ Mengalkulasi kewajiban zakat pertanian secara otomatis:
 Pengingat terjadwal offline via `expo-notifications` (tanpa server):
 *   **Jatuh Tempo Hutang**: pengingat H-3 dan hari-H pukul 09:00 untuk setiap hutang belum lunas; jika sudah lewat jatuh tempo, pengingat harian sampai dilunasi.
 *   **Anggaran Terlampaui**: notifikasi harian 09:00 selama ada kategori dengan realisasi ≥ 80%, menyebut kategori yang terdampak.
-*   **Jadwal Tani**: pengingat harian 07:00 (opsional).
+*   **Jadwal Tani** (opsional): pukul 07:00 pada hari jadwal di kalender tanam; bila kalender masih kosong, pengingat umum harian.
 *   **Kontrol di Settings**: toggle notifikasi, toggle jadwal tani, dan tombol "Kirim Notifikasi Uji" (muncul 5 detik) untuk memverifikasi izin.
 *   **Sinkronisasi Otomatis**: jadwal dihitung ulang dari data SQLite setiap aplikasi dibuka/fokus, sehingga selalu mengikuti kondisi hutang & anggaran terbaru.
 
@@ -114,6 +120,7 @@ Pengingat terjadwal offline via `expo-notifications` (tanpa server):
 Satu musim tanam dapat dipecah menjadi beberapa petak lahan:
 *   **Kartu Petak Lahan** di Dashboard: daftar petak, ringkasan jumlah petak + total luas, tambah/edit/hapus lewat modal.
 *   **Tagging Transaksi**: form Pengeluaran, Panen, Penjualan, dan Jurnal memiliki *chip picker* petak (opsional, default "Semua"). Picker otomatis tersembunyi bila belum ada petak.
+*   **Laba per Petak**: pendapatan, biaya, zakat, dan laba tiap petak di Dashboard dan PDF. Catatan tanpa petak dibagi otomatis (aturannya di `src/utils/plotProfit.ts`), sehingga jumlahnya sama dengan laba musim.
 *   **Hapus Aman**: menghapus petak tidak menghapus transaksi — kolom `plot_id` pada catatan terkait di-set `NULL` dalam satu transaksi SQLite.
 
 ### 13. Jurnal Kegiatan Tani 📔
@@ -123,9 +130,11 @@ Tab kelima untuk mencatat kronologi kegiatan di sawah:
 *   **Form Ringkas**: nama kegiatan, pilihan petak lahan, dan catatan; tanggal terisi otomatis hari ini.
 *   **Riwayat Kronologis**: diurutkan dari terbaru, menampilkan badge jenis, label "Hari ini", nama petak, dan catatan, dengan opsi hapus berkonfirmasi.
 
+*   **Kalender Tanam** (sub-tab 🌱 Jadwal): isi tanggal tanam, varietas, umur varietas, dan umur bibit, lalu jadwal pupuk, penyiangan, cek hama, pengeringan, dan perkiraan panen tersusun otomatis. Tombol **Catat** menyimpan kegiatan ke jurnal; **Lewati** menutup jadwal yang tidak dikerjakan. Acuan waktunya tertulis di `src/utils/plantingSchedule.ts`.
+
 ### 14. Laporan PDF Musim 📄
 Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Data & Backup → **Laporan PDF Musim**):
-*   **7 Section**: Ringkasan Keuangan (11 metrik), Anggaran per Kategori, Hutang & Piutang, Petak Lahan, Jurnal Kegiatan Tani, Pengeluaran, dan Penjualan Gabah.
+*   **Section**: Ringkasan Keuangan (11 metrik), Anggaran per Kategori, Hutang & Piutang, Petak Lahan, Laba per Petak, Jurnal Kegiatan Tani, Pengeluaran, dan Penjualan Gabah.
 *   **Metrik Ringkasan**: total modal, GKP, GKG, biaya gacong, pendapatan terjual, estimasi pendapatan, HPP/kg, zakat (kg & Rp), laba bersih setelah zakat, serta ROI.
 *   **Cetak & Bagikan**: PDF dihasilkan `expo-print` lalu dibuka melalui share sheet OS (`expo-sharing`) untuk disimpan, dikirim, atau dicetak.
 
@@ -171,7 +180,6 @@ Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Da
 | — | **Edit kegiatan jurnal** — saat ini hanya tambah & hapus | perlu `updateActivity` + modal edit |
 | — | **Pilih tanggal kegiatan** — jurnal selalu memakai tanggal hari ini | butuh date picker |
 | — | **Analisis per petak** — bandingkan produktivitas & biaya antar petak | data `plot_id` sudah tersedia |
-| — | **Auto-backup terjadwal ke Drive** — cadangkan otomatis + rotasi 5 file terakhir | butuh background task |
 
 ---
 
@@ -213,6 +221,7 @@ Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Da
 
 #### 4D. Backup & Restore — ✅ DONE
 
+*   **Backup otomatis** (`src/utils/autoBackup.ts`, `AutoBackupRunner`): saat app dibuka, dilanjutkan, atau ditinggalkan, data yang berubah disimpan ke folder HP pilihan pengguna (satu berkas per hari untuk 7 hari terakhir, hingga 10 berkas untuk hari terakhir) dan, bila diaktifkan, ke Apps Script. Isi foto tidak ikut. Kegagalan tampil di Settings dan Dashboard.
 *   **Backup JSON penuh** (`src/utils/jsonBackup.ts`): mengekspor seluruh 10 tabel data (seasons, expenses, income, sales, budgets, budget_logs, debts, debt_payments, plots, farming_activities) + settings. **Ini memperbaiki bug lama**: CSV sebelumnya kehilangan anggaran, hutang, cicilan, status bayar, vendor, dan buyer.
 *   **Restore transaksional**: merge dengan ID asli, duplikat di-skip, FK cicilan tetap utuh.
 *   **Google Drive sync** (`src/services/driveService.ts`): OAuth authorization-code + PKCE via `expo-auth-session`. Kode otorisasi ditukar menjadi token lewat `exchangeDriveCode` (`exchangeCodeAsync` + `code_verifier`), refresh token disimpan di `expo-secure-store`, scope `drive.file` (hanya file buatan app), folder `SawahArtha Backups`, upload/list/download-restore.
@@ -245,7 +254,7 @@ Client ID Android sudah terisi di `app.json` → `extra.googleDriveClientIds.and
 
 ## 🗄️ Arsitektur Database (SQLite Schema)
 
-Database SQLite lokal terdiri dari 12 tabel (11 tabel data + 1 tabel marker migrasi):
+Database SQLite lokal terdiri dari 13 tabel (12 tabel data + 1 tabel marker migrasi):
 
 ```sql
 -- 1. Tabel Musim Tanam
@@ -375,7 +384,21 @@ CREATE TABLE IF NOT EXISTS farming_activities (
   title TEXT NOT NULL,
   date TEXT NOT NULL,
   plot_id INTEGER,
-  note TEXT
+  note TEXT,
+  planting_id INTEGER, -- jadwal kalender tanam yang diselesaikan
+  task_key TEXT
+);
+
+-- 13. Tabel Kalender Tanam
+CREATE TABLE IF NOT EXISTS plantings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  season_code TEXT NOT NULL,
+  plot_id INTEGER,
+  variety TEXT NOT NULL,
+  planting_date TEXT NOT NULL,
+  maturity_days INTEGER NOT NULL,
+  seedling_age INTEGER NOT NULL DEFAULT 21,
+  skipped_tasks TEXT NOT NULL DEFAULT ''
 );
 
 -- Kolom multi-lahan pada tabel transaksi (via ALTER TABLE, idempotent)

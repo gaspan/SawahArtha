@@ -5,6 +5,7 @@ import {
   type HarvestMethod,
   type GrainUnit,
 } from '../utils/zakat';
+import { toLocalDateString } from '../utils/dateUtil';
 
 export interface Income {
   id: number;
@@ -38,7 +39,11 @@ export interface IncomeInput {
   owner_share_weight?: number;
   season_code: string;
   plot_id?: number | null;
+  /** YYYY-MM-DD; default hari ini */
+  date?: string;
 }
+
+export type IncomeUpdate = Required<Omit<IncomeInput, 'season_code'>>;
 
 export async function getAllIncome(
   db: SQLiteDatabase,
@@ -108,11 +113,41 @@ export async function addIncome(
       sharePercent,
       ownerShareWeight,
       income.season_code,
-      new Date().toISOString().split('T')[0],
+      income.date ?? toLocalDateString(),
       income.plot_id ?? null,
     ]
   );
   return result.lastInsertRowId;
+}
+
+export async function updateIncome(
+  db: SQLiteDatabase,
+  id: number,
+  income: IncomeUpdate
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE income SET
+      gkp_weight = ?, gkg_weight = ?, gacong_type = ?, gacong_input = ?, gacong_weight = ?, net_gkp = ?,
+      harvest_method = ?, grain_unit = ?, gross_weight = ?, share_percent = ?, owner_share_weight = ?,
+      plot_id = ?, date = ?
+    WHERE id = ?`,
+    [
+      income.gkp_weight,
+      income.gkg_weight,
+      income.gacong_type,
+      income.gacong_input,
+      income.gacong_weight,
+      income.net_gkp,
+      income.harvest_method,
+      income.grain_unit,
+      income.gross_weight,
+      income.share_percent,
+      income.owner_share_weight,
+      income.plot_id,
+      income.date,
+      id,
+    ]
+  );
 }
 
 export async function deleteIncome(

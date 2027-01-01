@@ -1,4 +1,5 @@
 import { type SQLiteDatabase } from 'expo-sqlite';
+import { toLocalDateString } from '../utils/dateUtil';
 
 export interface Sale {
   id: number;
@@ -24,7 +25,11 @@ export interface SaleInput {
   payment_date?: string;
   note?: string;
   plot_id?: number | null;
+  /** YYYY-MM-DD; default hari ini */
+  date?: string;
 }
+
+export type SaleUpdate = Required<Omit<SaleInput, 'season_code' | 'payment_date'>>;
 
 export async function getAllSales(
   db: SQLiteDatabase,
@@ -52,7 +57,7 @@ export async function addSale(
       sale.is_paid ?? 1,
       sale.payment_date || null,
       sale.note || null,
-      new Date().toISOString().split('T')[0],
+      sale.date ?? toLocalDateString(),
       sale.plot_id ?? null,
     ],
   );
@@ -62,12 +67,27 @@ export async function addSale(
 export async function updateSale(
   db: SQLiteDatabase,
   id: number,
-  gkgSold: number,
-  pricePerKg: number,
+  sale: SaleUpdate,
 ): Promise<void> {
   await db.runAsync(
-    'UPDATE sales SET gkg_sold = ?, price_per_kg = ?, total_revenue = ? * ? WHERE id = ?',
-    [gkgSold, pricePerKg, gkgSold, pricePerKg, id],
+    `UPDATE sales SET
+      gkg_sold = ?, price_per_kg = ?, total_revenue = ?, buyer_name = ?, note = ?, plot_id = ?, date = ?,
+      payment_date = CASE WHEN ? = 0 THEN NULL WHEN is_paid = 0 THEN ? ELSE payment_date END,
+      is_paid = ?
+    WHERE id = ?`,
+    [
+      sale.gkg_sold,
+      sale.price_per_kg,
+      sale.total_revenue,
+      sale.buyer_name || null,
+      sale.note || null,
+      sale.plot_id,
+      sale.date,
+      sale.is_paid,
+      toLocalDateString(),
+      sale.is_paid,
+      id,
+    ],
   );
 }
 

@@ -30,15 +30,19 @@ export default function DebtsScreen() {
     debts,
     totalLoanIn,
     totalLoanOut,
+    loanInTotals,
+    loanOutTotals,
     overdueCount,
     isLoading,
     addDebt,
+    updateDebt,
     addPayment,
     deleteDebt,
     refreshDebts,
   } = useDebts();
 
   const [showAdd, setShowAdd] = useState(false);
+  const [editingDebt, setEditingDebt] = useState<Debt | null>(null);
   const [paymentDebt, setPaymentDebt] = useState<Debt | null>(null);
   const [filter, setFilter] = useState<FilterType>('all');
 
@@ -81,12 +85,14 @@ export default function DebtsScreen() {
             <Text style={[styles.summaryValue, { color: colors.danger }]}>
               {formatIDR(totalLoanIn)}
             </Text>
+            <Text style={styles.summaryRemaining}>Sisa {formatIDR(loanInTotals.remaining)}</Text>
           </View>
           <View style={[styles.summaryBox, { backgroundColor: colors.infoLight }]}>
             <Text style={styles.summaryLabel}>Piutang Keluar</Text>
             <Text style={[styles.summaryValue, { color: colors.info }]}>
               {formatIDR(totalLoanOut)}
             </Text>
+            <Text style={styles.summaryRemaining}>Sisa {formatIDR(loanOutTotals.remaining)}</Text>
           </View>
         </View>
 
@@ -132,6 +138,7 @@ export default function DebtsScreen() {
               key={debt.id}
               debt={debt}
               onPayment={setPaymentDebt}
+              onEdit={setEditingDebt}
               onDelete={deleteDebt}
             />
           ))
@@ -149,8 +156,13 @@ export default function DebtsScreen() {
       </TouchableOpacity>
 
       <AddDebtModal
-        visible={showAdd}
+        visible={showAdd || editingDebt !== null}
+        debt={editingDebt}
         onSave={async (data) => {
+          if (editingDebt) {
+            await updateDebt(editingDebt.id, data);
+            return;
+          }
           await addDebt({
             type: data.type,
             counterparty: data.counterparty,
@@ -158,9 +170,13 @@ export default function DebtsScreen() {
             interest_rate: data.interest_rate,
             due_date: data.due_date || undefined,
             note: data.note || undefined,
+            date: data.date,
           });
         }}
-        onClose={() => setShowAdd(false)}
+        onClose={() => {
+          setShowAdd(false);
+          setEditingDebt(null);
+        }}
       />
 
       <DebtPaymentModal
@@ -231,6 +247,11 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../../src/constants/
   summaryValue: {
     fontSize: fs.lg,
     fontWeight: FONT_WEIGHT.bold,
+  },
+  summaryRemaining: {
+    fontSize: fs.xs,
+    color: colors.textSecondary,
+    marginTop: 2,
   },
   overdueBanner: {
     backgroundColor: colors.dangerLight,

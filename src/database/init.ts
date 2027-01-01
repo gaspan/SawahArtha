@@ -4,6 +4,7 @@
  */
 import { type SQLiteDatabase } from 'expo-sqlite';
 import { seedDefaultBudgets } from './budgetService';
+import { UID_TABLES } from '../utils/restoreCore';
 
 export const DEFAULT_SEASON = 'MT-2026-1';
 
@@ -209,6 +210,31 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_debt_payments_debt ON debt_payments(debt_id);
   `);
 
+  // Migrate: bawa saldo ke musim baru (gabah bawaan, hutang lintas musim)
+  for (const ddl of [
+    'ALTER TABLE seasons ADD COLUMN opening_gkg REAL DEFAULT 0',
+    'ALTER TABLE seasons ADD COLUMN opening_price REAL DEFAULT 0',
+    'ALTER TABLE seasons ADD COLUMN opening_from TEXT',
+    'ALTER TABLE debt_payments ADD COLUMN season_code TEXT',
+  ]) {
+    try {
+      await db.execAsync(ddl);
+    } catch (error) {
+      // Column already exists
+    }
+  }
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS debt_carryovers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      debt_id INTEGER NOT NULL,
+      from_season TEXT NOT NULL,
+      to_season TEXT NOT NULL,
+      remaining REAL NOT NULL,
+      date TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_debt_carryovers_debt ON debt_carryovers(debt_id);
+  `);
+
   // Migrate: sales table (split penjualan dari income)
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS sales (
@@ -302,6 +328,28 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS idx_activities_season ON farming_activities(season_code, date DESC);
   `);
+
+  // Migrate: kalender tanam (plantings) + tautan kegiatan jurnal ke jadwalnya
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS plantings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      season_code TEXT NOT NULL,
+      plot_id INTEGER,
+      variety TEXT NOT NULL,
+      planting_date TEXT NOT NULL,
+      maturity_days INTEGER NOT NULL,
+      seedling_age INTEGER NOT NULL DEFAULT 21,
+      skipped_tasks TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_plantings_season ON plantings(season_code);
+  `);
+  for (const column of ['planting_id INTEGER', 'task_key TEXT']) {
+    try {
+      await db.execAsync(`ALTER TABLE farming_activities ADD COLUMN ${column}`);
+    } catch (error) {
+      // Column already exists
+    }
+  }
 
   // Migrate: receipt images for OCR feature
   await db.execAsync(`
@@ -415,6 +463,15 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
     );
     CREATE INDEX IF NOT EXISTS idx_diary_photos_season_date ON diary_photos(season_code, taken_at DESC);
   `);
+
+  // Migrate: uid per baris agar restore antar-HP tidak bergantung pada ID autoincrement
+  for (const table of UID_TABLES) {
+    try {
+      await db.execAsync(`ALTER TABLE ${table} ADD COLUMN uid TEXT`);
+    } catch (error) {
+      // Column already exists
+    }
+  }
 
   // Migrate: weather and diary settings
   try {

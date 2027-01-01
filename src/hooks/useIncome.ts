@@ -4,6 +4,7 @@ import { useSeason } from '../context/SeasonContext';
 import {
   getAllIncome,
   addIncome as addIncomeDB,
+  updateIncome as updateIncomeDB,
   deleteIncome as deleteIncomeDB,
   updateIncomeGKG as updateIncomeGKGDB,
   getTotalGKG,
@@ -11,6 +12,7 @@ import {
   getTotalGacongWeight,
   type Income,
   type IncomeInput,
+  type IncomeUpdate,
 } from '../database/incomeService';
 
 interface UseIncomeReturn {
@@ -20,6 +22,7 @@ interface UseIncomeReturn {
   totalGacongWeight: number;
   isLoading: boolean;
   addIncome: (input: Omit<IncomeInput, 'season_code'>) => Promise<void>;
+  updateIncome: (id: number, income: IncomeUpdate) => Promise<void>;
   deleteIncome: (id: number) => Promise<void>;
   updateIncomeGKG: (id: number, gkgWeight: number) => Promise<void>;
   refreshIncome: () => Promise<void>;
@@ -70,6 +73,14 @@ export function useIncome(): UseIncomeReturn {
     [db, selectedSeason, refreshIncome]
   );
 
+  const updateIncome = useCallback(
+    async (id: number, income: IncomeUpdate) => {
+      await updateIncomeDB(db, id, income);
+      await refreshIncome();
+    },
+    [db, refreshIncome]
+  );
+
   const deleteIncome = useCallback(
     async (id: number) => {
       try {
@@ -103,6 +114,7 @@ export function useIncome(): UseIncomeReturn {
     totalGacongWeight,
     isLoading,
     addIncome,
+    updateIncome,
     deleteIncome,
     updateIncomeGKG,
     refreshIncome,

@@ -5,6 +5,8 @@
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
+import * as FileSystem from 'expo-file-system/legacy';
+import { persistReceiptImage } from '../utils/jsonBackup';
 import { useSeason } from '../context/SeasonContext';
 import {
   getExpensesPaginated,
@@ -19,6 +21,7 @@ import {
   EXPENSES_PAGE_SIZE,
   type Expense,
   type ExpenseInput,
+  type ExpenseUpdate,
   type CategoryTotal,
 } from '../database/expenseService';
 
@@ -33,7 +36,7 @@ interface UseExpensesReturn {
   unpaidAmount: number;
   addExpense: (input: Omit<ExpenseInput, 'season_code'>) => Promise<void>;
   deleteExpense: (id: number) => Promise<void>;
-  updateExpense: (id: number, input: Omit<ExpenseInput, 'season_code'>) => Promise<void>;
+  updateExpense: (id: number, input: ExpenseUpdate) => Promise<void>;
   markPaid: (id: number, paymentDate: string) => Promise<void>;
   refreshExpenses: (category?: string | null) => Promise<void>;
   loadMoreExpenses: () => Promise<void>;
@@ -115,7 +118,15 @@ export function useExpenses(): UseExpensesReturn {
   const addExpense = useCallback(
     async (input: Omit<ExpenseInput, 'season_code'>) => {
       try {
-        await addExpenseDB(db, { ...input, season_code: selectedSeason });
+        // Gagal menyalin foto tidak boleh menggagalkan pencatatan pengeluaran
+        const receiptUri = input.receipt_image_uri
+          ? await persistReceiptImage(input.receipt_image_uri).catch(() => input.receipt_image_uri)
+          : null;
+        await addExpenseDB(db, {
+          ...input,
+          receipt_image_uri: receiptUri,
+          season_code: selectedSeason,
+        });
         await refreshExpenses();
       } catch (error) {
         console.error('Error adding expense:', error);
@@ -128,7 +139,10 @@ export function useExpenses(): UseExpensesReturn {
   const deleteExpense = useCallback(
     async (id: number) => {
       try {
-        await deleteExpenseDB(db, id);
+        const receiptUris = await deleteExpenseDB(db, id);
+        for (const uri of receiptUris) {
+          await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+        }
         await refreshExpenses();
       } catch (error) {
         console.error('Error deleting expense:', error);
@@ -139,7 +153,7 @@ export function useExpenses(): UseExpensesReturn {
   );
 
   const updateExpense = useCallback(
-    async (id: number, input: Omit<ExpenseInput, 'season_code'>) => {
+    async (id: number, input: ExpenseUpdate) => {
       try {
         await updateExpenseDB(db, id, input);
         await refreshExpenses();

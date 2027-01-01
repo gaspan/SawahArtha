@@ -9,17 +9,23 @@ import {
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
 
+import type { SeasonCarry } from '../utils/seasonStock';
+
 interface Props {
   totalGKG: number;
   totalGKPSold: number;
+  remaining: number;
+  carry: SeasonCarry;
 }
 
-export default function StockCard({ totalGKG, totalGKPSold }: Props) {
+const kg = (n: number) => `${n.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg`;
+
+export default function StockCard({ totalGKG, totalGKPSold, remaining, carry }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
-  const remaining = Math.max(0, totalGKG - totalGKPSold);
-  const pctSold = totalGKG > 0 ? (totalGKPSold / totalGKG) * 100 : 0;
+  const totalStock = totalGKG + carry.openingGkg;
+  const pctSold = totalStock > 0 ? (totalGKPSold / totalStock) * 100 : 0;
   const safePct = Math.min(pctSold, 100);
 
   return (
@@ -59,6 +65,17 @@ export default function StockCard({ totalGKG, totalGKPSold }: Props) {
       <Text style={styles.pctText}>
         {safePct.toLocaleString('id-ID', { maximumFractionDigits: 0 })}% terjual
       </Text>
+
+      {carry.openingGkg > 0 && (
+        <Text style={styles.carryText}>
+          + {kg(carry.openingGkg)} gabah bawaan dari {carry.openingFrom}
+        </Text>
+      )}
+      {carry.carriedOutGkg > 0 && (
+        <Text style={styles.carryText}>
+          − {kg(carry.carriedOutGkg)} dibawa ke {carry.carriedTo}
+        </Text>
+      )}
     </View>
   );
 }
@@ -108,6 +125,11 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     height: '100%',
     borderRadius: BORDER_RADIUS.full,
     backgroundColor: colors.primary,
+  },
+  carryText: {
+    fontSize: fs.xs,
+    color: colors.textSecondary,
+    marginTop: SPACING.xs,
   },
   pctText: {
     fontSize: 10,

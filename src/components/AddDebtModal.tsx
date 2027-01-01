@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Modal,
+  ScrollView,
 } from 'react-native';
 import {
   SPACING,
@@ -19,9 +20,14 @@ import {
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { formatCurrencyInput } from '../utils/currency';
+import { toLocalDateString } from '../utils/dateUtil';
+import type { Debt } from '../database/debtService';
+import DateField from './DateField';
 
 interface Props {
   visible: boolean;
+  /** Diisi untuk mode edit */
+  debt?: Debt | null;
   onSave: (data: {
     type: 'loan_in' | 'loan_out';
     counterparty: string;
@@ -29,11 +35,12 @@ interface Props {
     interest_rate: number;
     due_date: string;
     note: string;
+    date: string;
   }) => Promise<void>;
   onClose: () => void;
 }
 
-export default function AddDebtModal({ visible, onSave, onClose }: Props) {
+export default function AddDebtModal({ visible, debt, onSave, onClose }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const [type, setType] = useState<'loan_in' | 'loan_out'>('loan_in');
@@ -42,22 +49,23 @@ export default function AddDebtModal({ visible, onSave, onClose }: Props) {
   const [amountValue, setAmountValue] = useState(0);
   const [interestDisplay, setInterestDisplay] = useState('');
   const [interestValue, setInterestValue] = useState(0);
+  const [date, setDate] = useState(toLocalDateString());
   const [dueDate, setDueDate] = useState('');
   const [note, setNote] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (!visible) {
-      setType('loan_in');
-      setCounterparty('');
-      setAmountDisplay('');
-      setAmountValue(0);
-      setInterestDisplay('');
-      setInterestValue(0);
-      setDueDate('');
-      setNote('');
-    }
-  }, [visible]);
+    if (!visible) return;
+    setType(debt?.type ?? 'loan_in');
+    setCounterparty(debt?.counterparty ?? '');
+    setAmountDisplay(debt ? formatCurrencyInput(String(Math.round(debt.amount))).display : '');
+    setAmountValue(debt ? Math.round(debt.amount) : 0);
+    setInterestDisplay(debt?.interest_rate ? String(debt.interest_rate) : '');
+    setInterestValue(debt?.interest_rate ?? 0);
+    setDate(debt?.date ?? toLocalDateString());
+    setDueDate(debt?.due_date ?? '');
+    setNote(debt?.note ?? '');
+  }, [visible, debt]);
 
   const handleAmountChange = useCallback((text: string) => {
     const { display, value } = formatCurrencyInput(text);
@@ -86,6 +94,7 @@ export default function AddDebtModal({ visible, onSave, onClose }: Props) {
         interest_rate: interestValue,
         due_date: dueDate || '',
         note: note.trim(),
+        date,
       });
       onClose();
     } catch {
@@ -93,7 +102,7 @@ export default function AddDebtModal({ visible, onSave, onClose }: Props) {
     } finally {
       setIsSaving(false);
     }
-  }, [isValid, type, counterparty, amountValue, interestValue, dueDate, note, onSave, onClose]);
+  }, [isValid, type, counterparty, amountValue, interestValue, dueDate, note, date, onSave, onClose]);
 
   return (
     <Modal
@@ -114,7 +123,10 @@ export default function AddDebtModal({ visible, onSave, onClose }: Props) {
         />
 
         <View style={styles.card}>
-          <Text style={styles.title}>Tambah Pinjaman / Piutang</Text>
+          <Text style={styles.title}>{debt ? 'Edit' : 'Tambah'} Pinjaman / Piutang</Text>
+
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <DateField label="Tanggal Pinjam" value={date} onChange={setDate} />
 
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Tipe</Text>
@@ -149,7 +161,7 @@ export default function AddDebtModal({ visible, onSave, onClose }: Props) {
               value={counterparty}
               onChangeText={setCounterparty}
               maxLength={100}
-              autoFocus
+              autoFocus={!debt}
             />
           </View>
 
@@ -192,20 +204,7 @@ export default function AddDebtModal({ visible, onSave, onClose }: Props) {
             </View>
           </View>
 
-          <View style={styles.fieldGroup}>
-            <View style={styles.labelRow}>
-              <Text style={styles.label}>Jatuh Tempo</Text>
-              <Text style={styles.optionalBadge}>opsional</Text>
-            </View>
-            <TextInput
-              style={styles.input}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.textLight}
-              value={dueDate}
-              onChangeText={setDueDate}
-              maxLength={10}
-            />
-          </View>
+          <DateField label="Jatuh Tempo" value={dueDate} onChange={setDueDate} optional allowFuture />
 
           <View style={styles.fieldGroup}>
             <View style={styles.labelRow}>
@@ -224,6 +223,8 @@ export default function AddDebtModal({ visible, onSave, onClose }: Props) {
               textAlignVertical="top"
             />
           </View>
+
+          </ScrollView>
 
           <View style={styles.buttonRow}>
             <TouchableOpacity

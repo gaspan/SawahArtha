@@ -14,6 +14,9 @@ export const SETTING_KEYS = {
   farmReminderEnabled: 'farm_reminder_enabled', // '1' | '0'
   rendemenRatio: 'rendemen_ratio', // '0.6' GKG → beras milling yield
   appsScriptUrl: 'apps_script_url',
+  autoBackupEnabled: 'auto_backup_enabled', // '1' | '0'
+  autoCloudEnabled: 'auto_cloud_enabled', // '1' | '0'
+  autoBackupState: 'auto_backup_state', // JSON, lihat utils/autoBackup.ts
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];

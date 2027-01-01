@@ -5,7 +5,10 @@
 
 export interface DebtForNotif {
   id: number;
+  /** loan_in = kita berhutang (default), loan_out = orang lain berhutang ke kita. */
+  type?: 'loan_in' | 'loan_out';
   counterparty: string;
+  /** Nominal yang ditampilkan: sisa tagihan. */
   amount: number;
   due_date: string | null;
   is_settled: number;
@@ -21,6 +24,14 @@ export interface PlannedNotification {
 export interface BudgetForNotif {
   category: string;
   percentUsed: number;
+}
+
+export interface FarmTaskForNotif {
+  /** Mis. "Ciherang · Petak Utara" */
+  label: string;
+  title: string;
+  startDate: string;
+  status: string;
 }
 
 export const REMINDER_HOUR = 9; // hutang & anggaran
@@ -49,6 +60,8 @@ export function computeDebtNotifications(
     const due = debtDueDateToDate(debt.due_date);
     if (!due) continue;
     const fmt = formatIDRShort(debt.amount);
+    const receivable = debt.type === 'loan_out';
+    const label = receivable ? 'Piutang' : 'Hutang';
 
     const lead = new Date(due);
     lead.setDate(lead.getDate() - LEAD_DAYS);
@@ -56,7 +69,7 @@ export function computeDebtNotifications(
     if (lead.getTime() > now.getTime()) {
       out.push({
         id: `debt_lead_${debt.id}`,
-        title: 'Hutang segera jatuh tempo ⏰',
+        title: `${label} segera jatuh tempo ⏰`,
         body: `${debt.counterparty} · ${fmt} jatuh tempo ${LEAD_DAYS} hari lagi.`,
         triggerAt: lead,
       });
@@ -67,8 +80,10 @@ export function computeDebtNotifications(
     if (dayOf.getTime() > now.getTime()) {
       out.push({
         id: `debt_due_${debt.id}`,
-        title: 'Hutang jatuh tempo hari ini ⚠️',
-        body: `Segera lunasi hutang ke ${debt.counterparty} sebesar ${fmt}.`,
+        title: `${label} jatuh tempo hari ini ⚠️`,
+        body: receivable
+          ? `Tagih piutang dari ${debt.counterparty} sebesar ${fmt}.`
+          : `Segera lunasi hutang ke ${debt.counterparty} sebesar ${fmt}.`,
         triggerAt: dayOf,
       });
     }
@@ -80,12 +95,37 @@ export function computeDebtNotifications(
       if (next.getTime() > now.getTime()) {
         out.push({
           id: `debt_overdue_${debt.id}`,
-          title: 'Hutang belum lunas 🔴',
-          body: `Hutang ke ${debt.counterparty} (${fmt}) melewati jatuh tempo.`,
+          title: `${label} belum lunas 🔴`,
+          body: `${label} ${receivable ? 'dari' : 'ke'} ${debt.counterparty} (${fmt}) melewati jatuh tempo.`,
           triggerAt: next,
         });
       }
     }
+  }
+  return out;
+}
+
+/** Satu pengingat pukul 07.00 per hari jadwal; beberapa petak pada hari yang sama digabung. */
+export function computeFarmNotifications(tasks: FarmTaskForNotif[], now: Date): PlannedNotification[] {
+  const byDate = new Map<string, FarmTaskForNotif[]>();
+  for (const t of tasks) {
+    if (t.status !== 'upcoming' && t.status !== 'due') continue;
+    byDate.set(t.startDate, [...(byDate.get(t.startDate) ?? []), t]);
+  }
+  const out: PlannedNotification[] = [];
+  for (const [date, list] of [...byDate].sort(([a], [b]) => a.localeCompare(b))) {
+    const triggerAt = new Date(`${date}T00:00:00`);
+    triggerAt.setHours(FARM_HOUR, 0, 0, 0);
+    if (triggerAt.getTime() <= now.getTime()) continue;
+    out.push({
+      id: `farm_${date}`,
+      title: list.length === 1 ? `Jadwal tani: ${list[0].title} 🌾` : `${list.length} jadwal tani hari ini 🌾`,
+      body:
+        list.length === 1
+          ? `${list[0].label}. Catat di Jurnal bila sudah dikerjakan.`
+          : list.map((t) => `${t.title} (${t.label})`).join(', '),
+      triggerAt,
+    });
   }
   return out;
 }

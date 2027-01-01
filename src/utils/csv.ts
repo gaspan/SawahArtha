@@ -7,6 +7,7 @@ import {
   formatPanenCsvDetail,
   parsePanenCsvDetail,
 } from './csvPanen';
+import { toLocalDateString } from './dateUtil';
 
 export function convertToCSV(expenses: any[], incomes: any[], sales?: any[]): string {
   const headers = [
@@ -76,7 +77,7 @@ export function convertToCSV(expenses: any[], incomes: any[], sales?: any[]): st
 }
 
 export async function exportToCSVFile(csvContent: string): Promise<string> {
-  const dateStr = new Date().toISOString().split('T')[0];
+  const dateStr = toLocalDateString();
   const fileName = `SawahArtha_Backup_${dateStr}.csv`;
 
   if (Platform.OS === 'android') {

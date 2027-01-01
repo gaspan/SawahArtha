@@ -15,6 +15,7 @@ import {
   Alert,
   ActivityIndicator,
   Linking,
+  Platform,
   Switch,
   Modal,
   TextInput,
@@ -41,8 +42,13 @@ import { convertToCSV, exportToCSVFile, importFromCSV } from '../src/utils/csv';
 import {
   writeBackupFile,
   restoreFromBackup,
+  getBackupFolder,
+  chooseBackupFolder,
 } from '../src/utils/jsonBackup';
-import { parseBackupPayload, backupFileName } from '../src/utils/backupCore';
+import { KEEP_DAYS, type TargetState } from '../src/utils/autoBackup';
+import { parseBackupPayload, type BackupPayload } from '../src/utils/backupCore';
+import { getAllSettings } from '../src/database/settingsService';
+import { getActiveSeason } from '../src/database/seasonService';
 import { resetBudgetsToDefault } from '../src/database/budgetService';
 import { sharePdfReport } from '../src/services/pdfService';
 import {
@@ -55,6 +61,14 @@ import {
   downloadBackupFromAppsScript,
 } from '../src/services/appsScriptService';
 import Constants from 'expo-constants';
+
+function backupStatus(target: 'folder' | 'cloud', state: TargetState | undefined): string {
+  const last = state?.at ? `Terakhir berhasil: ${new Date(state.at).toLocaleString('id-ID')}` : 'Belum ada backup';
+  if (!state?.error) return last;
+  return target === 'folder'
+    ? `⚠️ Folder tidak bisa ditulisi. Pilih lagi lewat Ganti Folder Backup.\n${last}`
+    : `⚠️ Belum terkirim, dicoba lagi saat app dibuka (${state.error})\n${last}`;
+}
 
 function SectionHeader({ title }: { title: string }) {
   const styles = useThemedStyles(makeStyles);
@@ -145,8 +159,15 @@ export default function SettingsScreen() {
     setRendemenRatioSetting,
     appsScriptUrl,
     setAppsScriptUrl,
+    autoBackupEnabled,
+    setAutoBackupEnabled,
+    autoCloudEnabled,
+    setAutoCloudEnabled,
+    autoBackupState,
+    onBackupFolderChanged,
+    reloadSettings,
   } = useSettings();
-  const { selectedSeason, seasons } = useSeason();
+  const { selectedSeason, seasons, switchSeason } = useSeason();
   const { refreshBudgets } = useBudget();
 
   const [busy, setBusy] = useState('');
@@ -225,12 +246,44 @@ export default function SettingsScreen() {
       );
     });
 
+  const handleToggleAutoBackup = (enabled: boolean) =>
+    run('auto', async () => {
+      if (enabled && Platform.OS === 'android' && !(await getBackupFolder()) && !(await chooseBackupFolder())) {
+        Alert.alert('Folder Belum Dipilih', 'Pilih folder penyimpanan agar backup otomatis bisa berjalan.');
+        return;
+      }
+      await setAutoBackupEnabled(enabled);
+    });
+
+  const handleChangeFolder = () =>
+    run('auto', async () => {
+      if (await chooseBackupFolder()) await onBackupFolderChanged();
+    });
+
   const handleBackupJSON = () =>
     run('backup', async () => {
-      const filePath = await writeBackupFile(db);
+      const { filePath, skippedPhotos } = await writeBackupFile(db);
       await setLastBackupAt(new Date().toISOString());
-      Alert.alert('Backup Berhasil ✅', `Backup JSON penuh disimpan di:\n${filePath}`);
+      const photoNote = skippedPhotos > 0
+        ? `\n\n⚠️ ${skippedPhotos} foto tidak ikut (batas ukuran tercapai atau berkasnya hilang).`
+        : '';
+      Alert.alert('Backup Berhasil ✅', `Backup JSON penuh disimpan di:\n${filePath}${photoNote}`);
     });
+
+  const restoreAndReload = async (payload: BackupPayload) => {
+    const { total, skippedPhotos } = await restoreFromBackup(db, payload);
+    await reloadSettings();
+    const saved = await getAllSettings(db);
+    if (saved.theme) await setTheme(saved.theme as ThemeMode);
+    if (saved.font_scale) await setFontScale(saved.font_scale as FontScaleLevel);
+    const active = await getActiveSeason(db);
+    if (active) await switchSeason(active.season_code);
+    await refreshBudgets();
+    const photoNote = skippedPhotos > 0
+      ? `\n\n⚠️ ${skippedPhotos} foto tidak ada di backup ini, jadi tidak dipulihkan.`
+      : '';
+    Alert.alert('Restore Berhasil ✅', `Berhasil memulihkan ${total} catatan.${photoNote}`);
+  };
 
   const handleRestoreJSON = () =>
     run('restore', async () => {
@@ -258,12 +311,7 @@ export default function SettingsScreen() {
           {
             text: 'Restore',
             onPress: () =>
-              run('restore', async () => {
-                const counts = await restoreFromBackup(db, payload);
-                await refreshBudgets();
-                const total = Object.values(counts).reduce((a, b) => a + b, 0);
-                Alert.alert('Restore Berhasil ✅', `Berhasil memulihkan ${total} catatan.`);
-              }),
+              run('restore', () => restoreAndReload(payload)),
           },
         ]
       );
@@ -279,7 +327,7 @@ export default function SettingsScreen() {
       const payload = await buildBackupData(db);
       await uploadBackupToAppsScript(appsScriptUrl, JSON.stringify(payload));
       await setLastBackupAt(new Date().toISOString());
-      Alert.alert('Backup Cloud ✅', 'Backup berhasil diunggah ke Google Apps Script.');
+      Alert.alert('Backup Cloud ✅', 'Backup berhasil diunggah ke Google Apps Script.\nIsi foto tidak ikut — gunakan Backup JSON Penuh untuk menyimpan foto.');
     });
 
   const handleAppsScriptRestore = () =>
@@ -304,12 +352,7 @@ export default function SettingsScreen() {
           {
             text: 'Restore',
             onPress: () =>
-              run('cloud', async () => {
-                const counts = await restoreFromBackup(db, payload);
-                await refreshBudgets();
-                const total = Object.values(counts).reduce((a, b) => a + b, 0);
-                Alert.alert('Restore Berhasil ✅', `Berhasil memulihkan ${total} catatan dari Cloud.`);
-              }),
+              run('cloud', () => restoreAndReload(payload)),
           },
         ]
       );
@@ -525,7 +568,7 @@ export default function SettingsScreen() {
           </Row>
           <Row
             title="Pengingat Jadwal Tani"
-            subtitle="Harian pukul 07:00 — cek jadwal kegiatan"
+            subtitle="Pukul 07:00 sesuai kalender tanam (perlu Pengingat Otomatis)"
           >
             <Switch
               value={farmReminderEnabled}
@@ -539,6 +582,59 @@ export default function SettingsScreen() {
             subtitle="Verifikasi izin & tampilan notifikasi"
             onPress={handleTestNotification}
           />
+        </View>
+
+        {/* ── Backup Otomatis ── */}
+        <SectionHeader title="Backup Otomatis" />
+        <View style={styles.card}>
+          <Row
+            title="Backup Otomatis"
+            subtitle={
+              autoBackupEnabled
+                ? backupStatus('folder', autoBackupState.folder)
+                : `Simpan data ke folder HP setiap ada perubahan, untuk ${KEEP_DAYS} hari terakhir`
+            }
+          >
+            <Switch
+              value={autoBackupEnabled}
+              onValueChange={handleToggleAutoBackup}
+              trackColor={{ true: colors.primary }}
+              thumbColor={colors.surface}
+              accessibilityLabel="Backup Otomatis"
+            />
+          </Row>
+          {autoBackupEnabled && Platform.OS === 'android' && (
+            <Row
+              title="Ganti Folder Backup"
+              subtitle="Folder ini juga dipakai untuk Backup JSON Penuh"
+              onPress={handleChangeFolder}
+            />
+          )}
+          {autoBackupEnabled && (
+            <Row
+              title="Kirim Juga ke Cloud"
+              subtitle={
+                !appsScriptUrl
+                  ? 'Isi URL Google Apps Script di bawah dulu'
+                  : autoCloudEnabled
+                    ? backupStatus('cloud', autoBackupState.cloud)
+                    : 'Aman bila HP hilang atau rusak'
+              }
+            >
+              <Switch
+                value={autoCloudEnabled && !!appsScriptUrl}
+                disabled={!appsScriptUrl}
+                onValueChange={(v) => run('auto', () => setAutoCloudEnabled(v))}
+                trackColor={{ true: colors.primary }}
+                thumbColor={colors.surface}
+                accessibilityLabel="Kirim Juga ke Cloud"
+              />
+            </Row>
+          )}
+          <Text style={styles.autoNote}>
+            Isi foto tidak ikut. Sesekali pakai Backup JSON Penuh untuk menyimpan foto. Untuk memulihkan, pilih
+            berkas SawahArtha_Otomatis lewat Restore Backup JSON.
+          </Text>
         </View>
 
         {/* ── Data & Backup ── */}
@@ -740,6 +836,12 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../src/constants/the
       fontSize: fs.xs,
       color: colors.textLight,
       marginTop: 2,
+    },
+    autoNote: {
+      fontSize: fs.xs,
+      color: colors.textSecondary,
+      lineHeight: 18,
+      paddingVertical: SPACING.sm + 2,
     },
     chipRow: {
       flexDirection: 'row',

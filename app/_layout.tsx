@@ -10,6 +10,7 @@ import { initializeDatabase } from '../src/database/init';
 import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
 import { SettingsProvider } from '../src/context/SettingsContext';
 import { SeasonProvider } from '../src/context/SeasonContext';
+import AutoBackupRunner from '../src/components/AutoBackupRunner';
 import { BudgetProvider } from '../src/context/BudgetContext';
 
 function ThemedStatusBar() {
@@ -23,6 +24,7 @@ export default function RootLayout() {
       <ThemeProvider>
         <SettingsProvider>
           <ThemedStatusBar />
+          <AutoBackupRunner />
           <SeasonProvider>
             <BudgetProvider>
               <Stack screenOptions={{ headerShown: false }}>

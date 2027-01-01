@@ -60,6 +60,17 @@ describe('computeDebtNotifications', () => {
   });
 });
 
+describe('computeDebtNotifications untuk piutang', () => {
+  it('meminta menagih, bukan melunasi', () => {
+    const res = computeDebtNotifications(
+      [{ id: 3, type: 'loan_out', counterparty: 'Tono', amount: 300000, due_date: '2026-08-18', is_settled: 0 }],
+      at('2026-08-08'),
+    );
+    assert.match(res[0].title, /Piutang/);
+    assert.match(res[1].body, /Tagih piutang dari Tono/);
+  });
+});
+
 describe('computeBudgetWarningBody', () => {
   it('null jika semua kategori aman', () => {
     const res = computeBudgetWarningBody([

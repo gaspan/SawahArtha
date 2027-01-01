@@ -13,6 +13,7 @@ import React, {
 } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import { getAllSettings, getSetting, setSetting, SETTING_KEYS } from '../database/settingsService';
+import { parseAutoBackupState, type AutoBackupState } from '../utils/autoBackup';
 import { setThousandsSeparator } from '../utils/formatConfig';
 import { setRendemenRatio, DEFAULT_RENDEMEN_RATIO } from '../utils/zakat';
 
@@ -35,6 +36,18 @@ interface SettingsContextType {
   setRendemenRatioSetting: (ratio: number) => Promise<void>;
   appsScriptUrl: string;
   setAppsScriptUrl: (url: string) => Promise<void>;
+  autoBackupEnabled: boolean;
+  setAutoBackupEnabled: (enabled: boolean) => Promise<void>;
+  autoCloudEnabled: boolean;
+  setAutoCloudEnabled: (enabled: boolean) => Promise<void>;
+  autoBackupState: AutoBackupState;
+  setAutoBackupState: (state: AutoBackupState) => Promise<void>;
+  /** Bertambah saat folder backup diganti, supaya backup langsung dicoba lagi. */
+  backupFolderVersion: number;
+  /** Panggil setelah folder diganti: backup ditulis ulang ke folder baru. */
+  onBackupFolderChanged: () => Promise<void>;
+  /** Muat ulang dari database, mis. setelah restore backup. */
+  reloadSettings: () => Promise<void>;
 }
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
@@ -49,7 +62,40 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [farmReminderEnabled, setFarmReminderEnabledState] = useState(false);
   const [rendemenRatio, setRendemenRatioState] = useState(DEFAULT_RENDEMEN_RATIO);
   const [appsScriptUrl, setAppsScriptUrlState] = useState('');
+  const [autoBackupEnabled, setAutoBackupEnabledState] = useState(false);
+  const [autoCloudEnabled, setAutoCloudEnabledState] = useState(false);
+  const [autoBackupState, setAutoBackupStateState] = useState<AutoBackupState>({});
+  const [backupFolderVersion, setBackupFolderVersion] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
+
+  const applySettings = useCallback((settings: Record<string, string>) => {
+    const nf = settings[SETTING_KEYS.numberFormat];
+    const dls = settings[SETTING_KEYS.defaultLandSize];
+    const drp = settings[SETTING_KEYS.defaultRefPrice];
+    const lba = settings[SETTING_KEYS.lastBackupAt];
+    const ntf = settings[SETTING_KEYS.notificationsEnabled];
+    const farm = settings[SETTING_KEYS.farmReminderEnabled];
+    const rendemen = settings[SETTING_KEYS.rendemenRatio];
+    const asUrl = settings[SETTING_KEYS.appsScriptUrl];
+
+    const fmt: NumberFormat = nf === 'comma' ? 'comma' : 'dot';
+    setNumberFormatState(fmt);
+    setThousandsSeparator(fmt === 'comma' ? ',' : '.');
+    if (dls) setDefaultLandSizeState(parseFloat(dls) || 1400);
+    if (drp) setDefaultRefPriceState(parseFloat(drp) || 0);
+    if (lba) setLastBackupAtState(lba);
+    setNotificationsEnabledState(ntf === '1');
+    setFarmReminderEnabledState(farm === '1');
+    if (asUrl) setAppsScriptUrlState(asUrl);
+    setAutoBackupEnabledState(settings[SETTING_KEYS.autoBackupEnabled] === '1');
+    setAutoCloudEnabledState(settings[SETTING_KEYS.autoCloudEnabled] === '1');
+    setAutoBackupStateState(parseAutoBackupState(settings[SETTING_KEYS.autoBackupState]));
+    const ratio = parseFloat(rendemen || '');
+    if (!isNaN(ratio) && ratio > 0) {
+      setRendemenRatioState(ratio);
+      setRendemenRatio(ratio);
+    }
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -58,29 +104,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const settings = await getAllSettings(db);
         if (!isMounted) return;
 
-        const nf = settings[SETTING_KEYS.numberFormat];
-        const dls = settings[SETTING_KEYS.defaultLandSize];
-        const drp = settings[SETTING_KEYS.defaultRefPrice];
-        const lba = settings[SETTING_KEYS.lastBackupAt];
-        const ntf = settings[SETTING_KEYS.notificationsEnabled];
-        const farm = settings[SETTING_KEYS.farmReminderEnabled];
-        const rendemen = settings[SETTING_KEYS.rendemenRatio];
-        const asUrl = settings[SETTING_KEYS.appsScriptUrl];
-
-        const fmt: NumberFormat = nf === 'comma' ? 'comma' : 'dot';
-        setNumberFormatState(fmt);
-        setThousandsSeparator(fmt === 'comma' ? ',' : '.');
-        if (dls) setDefaultLandSizeState(parseFloat(dls) || 1400);
-        if (drp) setDefaultRefPriceState(parseFloat(drp) || 0);
-        if (lba) setLastBackupAtState(lba);
-        setNotificationsEnabledState(ntf === '1');
-        setFarmReminderEnabledState(farm === '1');
-        if (asUrl) setAppsScriptUrlState(asUrl);
-        const ratio = parseFloat(rendemen || '');
-        if (!isNaN(ratio) && ratio > 0) {
-          setRendemenRatioState(ratio);
-          setRendemenRatio(ratio);
-        }
+        applySettings(settings);
       } catch (error: any) {
         if (!isMounted) return;
         if (
@@ -100,7 +124,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [db]);
+  }, [db, applySettings]);
+
+  const reloadSettings = useCallback(async () => {
+    applySettings(await getAllSettings(db));
+  }, [db, applySettings]);
 
   const setNumberFormat = useCallback(
     async (format: NumberFormat) => {
@@ -200,6 +228,35 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [db]
   );
 
+  const setAutoBackupEnabled = useCallback(
+    async (enabled: boolean) => {
+      setAutoBackupEnabledState(enabled);
+      await setSetting(db, SETTING_KEYS.autoBackupEnabled, enabled ? '1' : '0');
+    },
+    [db]
+  );
+
+  const setAutoCloudEnabled = useCallback(
+    async (enabled: boolean) => {
+      setAutoCloudEnabledState(enabled);
+      await setSetting(db, SETTING_KEYS.autoCloudEnabled, enabled ? '1' : '0');
+    },
+    [db]
+  );
+
+  const setAutoBackupState = useCallback(
+    async (state: AutoBackupState) => {
+      setAutoBackupStateState(state);
+      await setSetting(db, SETTING_KEYS.autoBackupState, JSON.stringify(state));
+    },
+    [db]
+  );
+
+  const onBackupFolderChanged = useCallback(async () => {
+    await setAutoBackupState({ ...autoBackupState, folder: undefined });
+    setBackupFolderVersion((v) => v + 1);
+  }, [autoBackupState, setAutoBackupState]);
+
   const value = useMemo<SettingsContextType>(
     () => ({
       numberFormat,
@@ -218,6 +275,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setRendemenRatioSetting,
       appsScriptUrl,
       setAppsScriptUrl,
+      autoBackupEnabled,
+      setAutoBackupEnabled,
+      autoCloudEnabled,
+      setAutoCloudEnabled,
+      autoBackupState,
+      setAutoBackupState,
+      backupFolderVersion,
+      onBackupFolderChanged,
+      reloadSettings,
     }),
     [
       numberFormat,
@@ -236,6 +302,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setRendemenRatioSetting,
       appsScriptUrl,
       setAppsScriptUrl,
+      autoBackupEnabled,
+      setAutoBackupEnabled,
+      autoCloudEnabled,
+      setAutoCloudEnabled,
+      autoBackupState,
+      setAutoBackupState,
+      backupFolderVersion,
+      onBackupFolderChanged,
+      reloadSettings,
     ]
   );
 

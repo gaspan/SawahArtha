@@ -7,23 +7,28 @@ import { shareAsync } from 'expo-sharing';
 import { Platform } from 'react-native';
 import { type SQLiteDatabase } from 'expo-sqlite';
 import { buildReportHtml, type PdfReportData } from '../utils/pdfHtml';
-import { getNisabGKG, ZAKAT_RATE } from '../utils/zakat';
+import { getZakatSummary, resolveRefPrice, resolveValuationPrice } from '../utils/zakat';
+import { computePlotProfits } from '../utils/plotProfit';
+import { computeSeasonStock, getSeasonCarry } from '../utils/seasonStock';
+import { getAllSeasons } from '../database/seasonService';
+import { getDebtBalance, getDebts } from '../database/debtService';
+import { toLocalDateString } from '../utils/dateUtil';
 
 export async function buildPdfReport(
   db: SQLiteDatabase,
   seasonCode: string
 ): Promise<{ uri: string; fileName: string }> {
-  const season = await db.getFirstAsync<{
-    land_size_m2: number | null;
-    ref_price_per_kg: number | null;
-  }>('SELECT land_size_m2, ref_price_per_kg FROM seasons WHERE season_code = ?', [seasonCode]);
+  const seasons = await getAllSeasons(db);
+  const season = seasons.find((s) => s.season_code === seasonCode);
+  const carry = getSeasonCarry(seasons, seasonCode);
 
   const expenses = await db.getAllAsync<{
     title: string;
     category: string;
     amount: number;
     date: string;
-  }>('SELECT title, category, amount, date FROM expenses WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
+    plot_id: number | null;
+  }>('SELECT title, category, amount, date, plot_id FROM expenses WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
 
   const income = await db.getAllAsync<{
     date: string;
@@ -36,6 +41,7 @@ export async function buildPdfReport(
     gross_weight: number | null;
     share_percent: number | null;
     owner_share_weight: number | null;
+    plot_id: number | null;
   }>(
     `SELECT
       date,
@@ -47,7 +53,8 @@ export async function buildPdfReport(
       COALESCE(grain_unit, 'gkp') AS grain_unit,
       COALESCE(gross_weight, gkp_weight) AS gross_weight,
       COALESCE(share_percent, 100) AS share_percent,
-      COALESCE(owner_share_weight, 0) AS owner_share_weight
+      COALESCE(owner_share_weight, 0) AS owner_share_weight,
+      plot_id
     FROM income WHERE season_code = ? ORDER BY date ASC`,
     [seasonCode]
   );
@@ -58,26 +65,22 @@ export async function buildPdfReport(
     total_revenue: number;
     buyer_name: string | null;
     date: string;
-  }>('SELECT gkg_sold, price_per_kg, total_revenue, buyer_name, date FROM sales WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
+    plot_id: number | null;
+  }>('SELECT gkg_sold, price_per_kg, total_revenue, buyer_name, date, plot_id FROM sales WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
 
   const budgets = await db.getAllAsync<{
     category: string;
     amount: number;
   }>('SELECT category, amount FROM budgets WHERE season_code = ?', [seasonCode]);
 
-  const debts = await db.getAllAsync<{
-    type: string;
-    counterparty: string;
-    amount: number;
-    paid_amount: number;
-    due_date: string | null;
-  }>('SELECT type, counterparty, amount, paid_amount, due_date FROM debts WHERE season_code = ?', [seasonCode]);
+  const debts = await getDebts(db, seasonCode);
 
   const plots = await db.getAllAsync<{
+    id: number;
     name: string;
     land_size_m2: number;
     note: string | null;
-  }>('SELECT name, land_size_m2, note FROM plots WHERE season_code = ?', [seasonCode]);
+  }>('SELECT id, name, land_size_m2, note FROM plots WHERE season_code = ?', [seasonCode]);
 
   const activities = await db.getAllAsync<{
     activity_type: string;
@@ -92,16 +95,30 @@ export async function buildPdfReport(
   const totalGKG = income.reduce((s, i) => s + i.gkg_weight, 0);
   const totalGacongWeight = income.reduce((s, i) => s + (i.gacong_weight || 0), 0);
   const totalRevenue = sales.reduce((s, x) => s + x.total_revenue, 0);
-  const refPricePerKg = season?.ref_price_per_kg ?? 0;
-  const unsoldGKG = Math.max(0, totalGKG - sales.reduce((s, x) => s + x.gkg_sold, 0));
-  const totalRevenueEstimate = totalRevenue + unsoldGKG * refPricePerKg;
+  const totalGKGSold = sales.reduce((s, x) => s + x.gkg_sold, 0);
+  const avgPricePerKg = totalGKGSold > 0 ? totalRevenue / totalGKGSold : 0;
+  const refPricePerKg = resolveRefPrice(season?.ref_price_per_kg, avgPricePerKg);
+  const { revenueEstimate: totalRevenueEstimate } = computeSeasonStock({
+    harvestedGkg: totalGKG,
+    soldGkg: totalGKGSold,
+    salesRevenue: totalRevenue,
+    refPrice: refPricePerKg,
+    carry,
+  });
+  const { zakatKg, zakatRp } = getZakatSummary(
+    totalGKG,
+    resolveValuationPrice(avgPricePerKg, refPricePerKg)
+  );
 
-  const zakatRate = ZAKAT_RATE;
-  const zakatKg = totalGKG >= getNisabGKG() ? totalGKG * zakatRate : 0;
-  const zakatRp =
-    zakatKg > 0 && sales.length > 0
-      ? zakatKg * (totalRevenue / Math.max(1, sales.reduce((s, x) => s + x.gkg_sold, 0)))
-      : 0;
+  const plotProfit = computePlotProfits({
+    plots,
+    expenses,
+    harvests: income,
+    sales,
+    refPrice: refPricePerKg,
+    zakatRp,
+    carry,
+  });
 
   const hppPerKg = totalGKG > 0 ? totalExpenses / totalGKG : 0;
   const netProfit = totalRevenueEstimate - totalExpenses - zakatRp;
@@ -145,6 +162,8 @@ export async function buildPdfReport(
       counterparty: d.counterparty,
       amount: d.amount,
       paidAmount: d.paid_amount,
+      remaining: d.carried_to ? d.carried_remaining ?? 0 : getDebtBalance(d).remaining,
+      carryNote: d.carried_to ? `Dibawa ke ${d.carried_to}` : d.carried_from ? `Dari ${d.carried_from}` : undefined,
       dueDate: d.due_date,
     })),
     plots: plots.map((p) => ({
@@ -152,6 +171,9 @@ export async function buildPdfReport(
       landSizeM2: p.land_size_m2,
       note: p.note,
     })),
+    plotProfits: plotProfit.plots,
+    openingGrain: plotProfit.opening,
+    carry,
     activities: activities.map((a) => ({
       activityType: a.activity_type,
       title: a.title,
@@ -181,7 +203,7 @@ export async function buildPdfReport(
 
   const html = buildReportHtml(data);
   const { uri } = await Print.printToFileAsync({ html, base64: false });
-  const fileName = `SawahArtha_Laporan_${seasonCode.replace(/[^A-Za-z0-9_-]/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`;
+  const fileName = `SawahArtha_Laporan_${seasonCode.replace(/[^A-Za-z0-9_-]/g, '_')}_${toLocalDateString()}.pdf`;
   return { uri, fileName };
 }
 

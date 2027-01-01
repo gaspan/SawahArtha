@@ -9,33 +9,26 @@ import {
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { formatIDR } from '../utils/currency';
+import { computeCashPosition, type CashPositionInput } from '../utils/cashPosition';
 
-interface Props {
-  totalRevenuePaid: number;
-  totalRevenueUnpaid: number;
-  totalExpensesPaid: number;
-  totalExpensesUnpaid: number;
-  loanIn: number;
-  loanOut: number;
-  zakatRp: number;
-}
-
-export default function CashPositionCard({
-  totalRevenuePaid,
-  totalRevenueUnpaid,
-  totalExpensesPaid,
-  totalExpensesUnpaid,
-  loanIn,
-  loanOut,
-  zakatRp,
-}: Props) {
+export default function CashPositionCard(props: CashPositionInput) {
+  const {
+    totalRevenuePaid,
+    totalRevenueUnpaid,
+    totalExpensesPaid,
+    totalExpensesUnpaid,
+    loanIn,
+    loanInPaid,
+    loanInRemaining,
+    loanOut,
+    loanOutPaid,
+    loanOutRemaining,
+    zakatRp,
+  } = props;
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
-  const kasMasuk = totalRevenuePaid + loanIn;
-  const kasKeluar = totalExpensesPaid + zakatRp;
-  const kasBersih = kasMasuk - kasKeluar;
-  const totalAsetAkrual = kasBersih + totalRevenueUnpaid - totalExpensesUnpaid + loanOut;
+  const { kasBersih, asetAkrual: totalAsetAkrual } = computeCashPosition(props);
 
   return (
     <View style={styles.card}>
@@ -46,6 +39,9 @@ export default function CashPositionCard({
         <Row label="Modal Dibayar" value={-totalExpensesPaid} positive={false} />
         <Row label="Zakat" value={-zakatRp} positive={false} />
         <Row label="Pinjaman Masuk" value={loanIn} positive />
+        {loanInPaid > 0 && <Row label="Cicilan Dibayar" value={-loanInPaid} positive={false} />}
+        {loanOut > 0 && <Row label="Piutang Diberikan" value={-loanOut} positive={false} />}
+        {loanOutPaid > 0 && <Row label="Piutang Diterima" value={loanOutPaid} positive />}
         {loanIn > 0 && (
           <Text style={styles.hint}>
             Pinjaman menambah kas saat ini, tapi bukan pendapatan
@@ -65,7 +61,8 @@ export default function CashPositionCard({
         <Text style={styles.sectionTitle}>Posisi Akrual (Belum Kas)</Text>
         <Row label="Piutang Gabah" value={totalRevenueUnpaid} positive />
         <Row label="Hutang Saprotan" value={-totalExpensesUnpaid} positive={false} />
-        <Row label="Piutang Keluar" value={loanOut} positive />
+        <Row label="Sisa Piutang Keluar" value={loanOutRemaining} positive />
+        <Row label="Sisa Pinjaman" value={-loanInRemaining} positive={false} />
       </View>
 
       <View style={styles.divider} />

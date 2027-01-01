@@ -23,6 +23,7 @@ import {
   isZakatWajib,
   calculateZakatKg,
   resolveGKG,
+  isRecordEstimatedGKG,
   GACONG_BERAT,
   GACONG_PEMBAGIAN,
   HARVEST_MANDIRI,
@@ -36,22 +37,14 @@ import {
 } from '../utils/zakat';
 import { usePlots } from '../hooks/usePlots';
 import PlotPicker from './PlotPicker';
+import DateField from './DateField';
+import { toLocalDateString } from '../utils/dateUtil';
+import type { Income, IncomeUpdate } from '../database/incomeService';
 
 interface IncomeFormProps {
-  onSubmit: (data: {
-    gkp_weight: number;
-    gkg_weight: number;
-    gacong_type: string;
-    gacong_input: number;
-    gacong_weight: number;
-    net_gkp: number;
-    harvest_method: HarvestMethod;
-    grain_unit: GrainUnit;
-    gross_weight: number;
-    share_percent: number;
-    owner_share_weight: number;
-    plot_id?: number | null;
-  }) => void | Promise<void>;
+  /** Isi untuk mode edit; form dipasang ulang per catatan. */
+  initial?: Income;
+  onSubmit: (data: IncomeUpdate) => void | Promise<void>;
 }
 
 interface RadioOption<T extends string> {
@@ -120,19 +113,30 @@ const GACONG_TYPE_OPTIONS: RadioOption<GacongType>[] = [
   { value: GACONG_PEMBAGIAN, label: 'Pembagian (1/n)' },
 ];
 
-export default function IncomeForm({ onSubmit }: IncomeFormProps) {
+export default function IncomeForm({ initial, onSubmit }: IncomeFormProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { plots } = usePlots();
 
-  const [harvestMethod, setHarvestMethod] = useState<HarvestMethod>(HARVEST_MANDIRI);
-  const [grainUnit, setGrainUnit] = useState<GrainUnit>(GRAIN_GKP);
-  const [weightInput, setWeightInput] = useState('');
-  const [gacongType, setGacongType] = useState<GacongType>(GACONG_BERAT);
-  const [gacongInput, setGacongInput] = useState('');
-  const [sharePercentInput, setSharePercentInput] = useState('50');
-  const [gkgInput, setGkgInput] = useState('');
-  const [selectedPlotId, setSelectedPlotId] = useState<number | null>(null);
+  const [harvestMethod, setHarvestMethod] = useState<HarvestMethod>(initial?.harvest_method ?? HARVEST_MANDIRI);
+  const [grainUnit, setGrainUnit] = useState<GrainUnit>(initial?.grain_unit ?? GRAIN_GKP);
+  const [weightInput, setWeightInput] = useState(
+    initial ? String(initial.gross_weight || initial.gkp_weight) : '',
+  );
+  const [gacongType, setGacongType] = useState<GacongType>(
+    initial?.gacong_type === GACONG_PEMBAGIAN ? GACONG_PEMBAGIAN : GACONG_BERAT,
+  );
+  const [gacongInput, setGacongInput] = useState(initial?.gacong_input ? String(initial.gacong_input) : '');
+  const [sharePercentInput, setSharePercentInput] = useState(
+    initial?.harvest_method === HARVEST_MARO ? String(initial.share_percent) : '50',
+  );
+  const [gkgInput, setGkgInput] = useState(
+    initial && initial.grain_unit !== GRAIN_GKG && !isRecordEstimatedGKG(initial)
+      ? String(initial.gkg_weight)
+      : '',
+  );
+  const [selectedPlotId, setSelectedPlotId] = useState<number | null>(initial?.plot_id ?? null);
+  const [date, setDate] = useState(initial?.date ?? toLocalDateString());
 
   const isMaro = harvestMethod === HARVEST_MARO;
   const effectiveUnit: GrainUnit = isMaro ? grainUnit : GRAIN_GKP;
@@ -250,12 +254,15 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
       share_percent: calc.sharePercent,
       owner_share_weight: calc.ownerShareWeight,
       plot_id: selectedPlotId,
+      date,
     });
+    if (initial) return;
 
     setWeightInput('');
     setGacongInput('');
     setGkgInput('');
     setSelectedPlotId(null);
+    setDate(toLocalDateString());
     if (isMaro) {
       setSharePercentInput('50');
     }
@@ -268,6 +275,8 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
     effectiveUnit,
     grossWeight,
     selectedPlotId,
+    date,
+    initial,
     isMaro,
     onSubmit,
   ]);
@@ -276,6 +285,8 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
 
   return (
     <View style={styles.container}>
+      <DateField label="Tanggal Panen" value={date} onChange={setDate} />
+
       <View style={styles.fieldGroup}>
         <Text style={styles.label}>Metode Panen</Text>
         <RadioGroup
@@ -582,7 +593,7 @@ export default function IncomeForm({ onSubmit }: IncomeFormProps) {
         disabled={!isValid}
         activeOpacity={0.8}
       >
-        <Text style={styles.submitButtonText}>🌾 Simpan Data Panen</Text>
+        <Text style={styles.submitButtonText}>{initial ? '💾 Simpan Perubahan' : '🌾 Simpan Data Panen'}</Text>
       </TouchableOpacity>
     </View>
   );

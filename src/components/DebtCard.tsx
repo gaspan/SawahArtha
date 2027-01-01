@@ -9,23 +9,24 @@ import {
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { formatIDR } from '../utils/currency';
-import { computeTotalWithInterest, isOverdue } from '../database/debtService';
-import type { Debt } from '../database/debtService';
+import { formatDate } from '../utils/dateUtil';
+import { getDebtBalance, isOverdue } from '../database/debtService';
+import type { Debt, SeasonDebt } from '../database/debtService';
 
 interface Props {
-  debt: Debt;
+  debt: SeasonDebt;
   onPayment: (debt: Debt) => void;
+  onEdit: (debt: Debt) => void;
   onDelete: (id: number) => void;
 }
 
-export default function DebtCard({ debt, onPayment, onDelete }: Props) {
+export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
-  const totalOwed = computeTotalWithInterest(debt.amount, debt.interest_rate, debt.date);
-  const progressPct = debt.amount > 0 ? (debt.paid_amount / debt.amount) * 100 : 0;
+  const { totalOwed, interest, remaining } = getDebtBalance(debt);
+  const progressPct = debt.is_settled ? 100 : totalOwed > 0 ? (debt.paid_amount / totalOwed) * 100 : 0;
   const safePct = Math.min(progressPct, 100);
-  const remaining = debt.amount - debt.paid_amount;
   const isLoan = debt.type === 'loan_in';
   const isOver = isOverdue(debt.due_date);
 
@@ -49,7 +50,11 @@ export default function DebtCard({ debt, onPayment, onDelete }: Props) {
               {isLoan ? '💳 Pinjaman' : '📤 Piutang'}
             </Text>
           </View>
-          {debt.is_settled ? (
+          {debt.carried_to ? (
+            <View style={styles.settledBadge}>
+              <Text style={styles.settledText}>Dibawa</Text>
+            </View>
+          ) : debt.is_settled ? (
             <View style={styles.settledBadge}>
               <Text style={styles.settledText}>Lunas</Text>
             </View>
@@ -59,32 +64,49 @@ export default function DebtCard({ debt, onPayment, onDelete }: Props) {
             </View>
           ) : null}
         </View>
-        <TouchableOpacity
-          style={styles.deleteBtn}
-          onPress={handleDelete}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.deleteBtnText}>Hapus</Text>
-        </TouchableOpacity>
+        {!debt.carried_to && (
+        <View style={styles.typeRow}>
+          <TouchableOpacity style={styles.editBtn} onPress={() => onEdit(debt)} activeOpacity={0.7}>
+            <Text style={styles.editBtnText}>Edit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.deleteBtn}
+            onPress={handleDelete}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.deleteBtnText}>Hapus</Text>
+          </TouchableOpacity>
+        </View>
+        )}
       </View>
 
       <Text style={styles.name}>{debt.counterparty}</Text>
+
+      {debt.carried_from ? (
+        <Text style={styles.dueDate}>Dibawa dari {debt.carried_from}</Text>
+      ) : null}
 
       <View style={styles.amountRow}>
         <View style={styles.amountBox}>
           <Text style={styles.amountLabel}>Pokok</Text>
           <Text style={styles.amountValue}>{formatIDR(debt.amount)}</Text>
         </View>
-        {debt.interest_rate > 0 && (
+        {debt.interest_rate > 0 && !debt.carried_to && (
           <View style={styles.amountBox}>
             <Text style={styles.amountLabel}>Bunga {debt.interest_rate}%/th</Text>
             <Text style={styles.amountValueSecondary}>
-              +{formatIDR(totalOwed - debt.amount)}
+              +{formatIDR(interest)}
             </Text>
           </View>
         )}
       </View>
 
+      {debt.carried_to ? (
+        <Text style={styles.note}>
+          Sisa {formatIDR(debt.carried_remaining ?? 0)} dibawa ke {debt.carried_to}. Catat cicilan dan perubahannya
+          di musim itu.
+        </Text>
+      ) : (
       <View style={styles.progressSection}>
         <View style={styles.progressLabelRow}>
           <Text style={styles.progressLabel}>
@@ -111,6 +133,9 @@ export default function DebtCard({ debt, onPayment, onDelete }: Props) {
             : 'Lunas'}
         </Text>
       </View>
+      )}
+
+      <Text style={styles.dueDate}>Tanggal: {formatDate(debt.date)}</Text>
 
       {debt.due_date && (
         <Text style={styles.dueDate}>
@@ -122,7 +147,7 @@ export default function DebtCard({ debt, onPayment, onDelete }: Props) {
         <Text style={styles.note}>{debt.note}</Text>
       ) : null}
 
-      {!debt.is_settled && (
+      {!debt.is_settled && !debt.carried_to && (
         <TouchableOpacity
           style={styles.payBtn}
           onPress={() => onPayment(debt)}
@@ -216,6 +241,14 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     paddingVertical: 2,
   },
   deleteBtnText: {
+    fontSize: fs.xs,
+    color: colors.textLight,
+  },
+  editBtn: {
+    paddingHorizontal: SPACING.xs + 2,
+    paddingVertical: 2,
+  },
+  editBtnText: {
     fontSize: fs.xs,
     color: colors.textLight,
   },

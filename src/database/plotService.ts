@@ -3,6 +3,7 @@
  */
 import { type SQLiteDatabase } from 'expo-sqlite';
 import { totalPlotArea } from '../utils/plotCore';
+import { toLocalDateString } from '../utils/dateUtil';
 
 export { totalPlotArea };
 
@@ -63,7 +64,7 @@ export async function addPlot(
       input.name,
       input.landSizeM2,
       input.note ?? null,
-      new Date().toISOString().split('T')[0],
+      toLocalDateString(),
       input.location_type ?? 'none',
       input.latitude ?? null,
       input.longitude ?? null,
@@ -124,6 +125,10 @@ export async function deletePlot(
     );
     await db.runAsync(
       'UPDATE farming_activities SET plot_id = NULL WHERE plot_id = ?',
+      [id]
+    );
+    await db.runAsync(
+      'UPDATE plantings SET plot_id = NULL WHERE plot_id = ?',
       [id]
     );
   });

@@ -23,10 +23,11 @@ interface Props {
   records: Income[];
   totalGKGSold: number;
   onDelete: (id: number) => void;
+  onEdit: (record: Income) => void;
   onUpdateGKG: (id: number, gkgWeight: number) => Promise<void>;
 }
 
-export default function IncomeList({ records, totalGKGSold, onDelete, onUpdateGKG }: Props) {
+export default function IncomeList({ records, totalGKGSold, onDelete, onEdit, onUpdateGKG }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
@@ -270,6 +271,9 @@ export default function IncomeList({ records, totalGKGSold, onDelete, onUpdateGK
                 </View>
               ) : (
                 <View style={styles.cardBottom}>
+                  <TouchableOpacity style={styles.editBtn} onPress={() => onEdit(item)} activeOpacity={0.7}>
+                    <Text style={styles.editBtnText}>✏️ Edit</Text>
+                  </TouchableOpacity>
                   <TouchableOpacity
                     style={styles.editBtn}
                     onPress={() => handleEditStart(item)}
@@ -462,6 +466,7 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
   cardBottom: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    gap: SPACING.sm,
     marginTop: SPACING.sm,
   },
   editBtn: {

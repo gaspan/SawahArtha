@@ -10,6 +10,10 @@ export interface Season {
   land_size_m2: number;
   ref_price_per_kg: number;
   is_active: number;
+  /** Gabah bawaan dari musim sebelumnya (lihat utils/seasonStock.ts) */
+  opening_gkg?: number;
+  opening_price?: number;
+  opening_from?: string | null;
 }
 
 export async function getAllSeasons(db: SQLiteDatabase): Promise<Season[]> {
@@ -20,22 +24,6 @@ export async function getActiveSeason(db: SQLiteDatabase): Promise<Season | null
   return db.getFirstAsync<Season>(
     'SELECT * FROM seasons WHERE is_active = 1 LIMIT 1'
   );
-}
-
-export async function addSeason(
-  db: SQLiteDatabase,
-  seasonCode: string,
-  landSizeM2: number
-): Promise<void> {
-  await db.withTransactionAsync(async () => {
-    // Deactivate all existing seasons
-    await db.runAsync('UPDATE seasons SET is_active = 0');
-    // Insert and activate the new season
-    await db.runAsync(
-      'INSERT INTO seasons (season_code, is_active, land_size_m2) VALUES (?, 1, ?)',
-      [seasonCode, landSizeM2]
-    );
-  });
 }
 
 export async function setActiveSeason(

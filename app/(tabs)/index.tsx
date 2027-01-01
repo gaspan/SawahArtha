@@ -23,7 +23,7 @@ import { useExpenses } from '../../src/hooks/useExpenses';
 import { useIncome } from '../../src/hooks/useIncome';
 import { useSales } from '../../src/hooks/useSales';
 import { useSeasonMetrics } from '../../src/hooks/useSeasonMetrics';
-import { getZakatSummary } from '../../src/utils/zakat';
+import { getZakatSummary, calculateZakatRupiah, resolveRefPrice, resolveValuationPrice } from '../../src/utils/zakat';
 import { SPACING, BORDER_RADIUS, FONT_WEIGHT, SHADOW, type ThemeColors } from '../../src/constants/theme';
 import { formatIDR } from '../../src/utils/currency';
 import { useTheme, useThemedStyles } from '../../src/context/ThemeContext';
@@ -43,9 +43,15 @@ import QuickFeed, { type FeedTransaction } from '../../src/components/QuickFeed'
 import BudgetCard from '../../src/components/BudgetCard';
 import BudgetEditModal from '../../src/components/BudgetEditModal';
 import BudgetLogModal from '../../src/components/BudgetLogModal';
+import BackupWarningCard from '../../src/components/BackupWarningCard';
+import CarryInfoCard from '../../src/components/CarryInfoCard';
 import CashPositionCard from '../../src/components/CashPositionCard';
 import { useDebts } from '../../src/hooks/useDebts';
 import PlotCard from '../../src/components/PlotCard';
+import PlotProfitCard from '../../src/components/PlotProfitCard';
+import { computeSeasonStock, getSeasonCarry } from '../../src/utils/seasonStock';
+import type { CarrySelection } from '../../src/database/carryoverService';
+import { computePlotProfits } from '../../src/utils/plotProfit';
 import PlotModal from '../../src/components/PlotModal';
 import { usePlots } from '../../src/hooks/usePlots';
 import type { Plot } from '../../src/database/plotService';
@@ -89,7 +95,7 @@ export default function DashboardScreen() {
     deleteBudget,
     refreshBudgets,
   } = useBudget();
-  const { totalLoanIn, totalLoanOut, refreshDebts } = useDebts();
+  const { loanInTotals, loanOutTotals, refreshDebts } = useDebts();
   const isDataLoading = expensesLoading || incomeLoading || salesLoading;
 
   const [showNewSeasonModal, setShowNewSeasonModal] = useState(false);
@@ -99,17 +105,43 @@ export default function DashboardScreen() {
 
   const currentSeasonObj = seasons.find((s) => s.season_code === selectedSeason);
   const landSizeM2 = currentSeasonObj?.land_size_m2 ?? 1400;
-  const refPrice = currentSeasonObj?.ref_price_per_kg ?? avgPricePerKg;
-  const unsoldGKG = Math.max(0, totalGKG - totalGKGSold);
-  const totalRevenueEstimate = totalRevenue + (unsoldGKG * (refPrice || 0));
-  const zakatSummary = getZakatSummary(totalGKG, avgPricePerKg);
-  const gacongValueRp = totalGacongWeight * avgPricePerKg;
+  const refPrice = resolveRefPrice(currentSeasonObj?.ref_price_per_kg, avgPricePerKg);
+  const valuationPrice = resolveValuationPrice(avgPricePerKg, refPrice);
+  const seasonCarry = useMemo(() => getSeasonCarry(seasons, selectedSeason), [seasons, selectedSeason]);
+  const {
+    unsoldGkg: unsoldGKG,
+    realizedRevenue,
+    revenueEstimate: totalRevenueEstimate,
+  } = computeSeasonStock({
+    harvestedGkg: totalGKG,
+    soldGkg: totalGKGSold,
+    salesRevenue: totalRevenue,
+    refPrice,
+    carry: seasonCarry,
+  });
+  const zakatSummary = getZakatSummary(totalGKG, valuationPrice);
+  // Kas riil hanya menghitung zakat dari harga jual nyata, bukan taksiran sebelum ada penjualan.
+  const cashZakatRp = calculateZakatRupiah(zakatSummary.zakatKg, avgPricePerKg);
+  const gacongValueRp = totalGacongWeight * valuationPrice;
 
   const totalRevenuePaid = totalRevenue - unpaidRevenue;
   const totalExpensesPaid = totalExpenses - unpaidAmount;
   const hpp = totalGKG > 0 ? totalExpenses / totalGKG : 0;
 
   const { plots, addPlot, updatePlot, deletePlot, refreshPlots } = usePlots();
+  const plotProfits = useMemo(
+    () =>
+      computePlotProfits({
+        plots,
+        expenses,
+        harvests: incomeRecords,
+        sales,
+        refPrice,
+        zakatRp: zakatSummary.zakatRp,
+        carry: seasonCarry,
+      }),
+    [plots, expenses, incomeRecords, sales, refPrice, zakatSummary.zakatRp, seasonCarry]
+  );
   const [plotModalVisible, setPlotModalVisible] = useState(false);
   const [editingPlot, setEditingPlot] = useState<Plot | null>(null);
   const [weatherAlerts, setWeatherAlerts] = useState<WeatherAlertItem[]>([]);
@@ -177,16 +209,16 @@ export default function DashboardScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([refreshExpenses(), refreshIncome(), refreshSales(), refreshMetrics(), refreshBudgets(), refreshDebts()]);
+    await Promise.all([refreshExpenses(), refreshIncome(), refreshSales(), refreshMetrics(), refreshBudgets(), refreshDebts(), refreshPlots()]);
     setRefreshing(false);
-  }, [refreshExpenses, refreshIncome, refreshSales, refreshMetrics, refreshBudgets, refreshDebts]);
+  }, [refreshExpenses, refreshIncome, refreshSales, refreshMetrics, refreshBudgets, refreshDebts, refreshPlots]);
 
-  const handleNewSeason = async (seasonCode: string, landSizeM2: number) => {
+  const handleNewSeason = async (seasonCode: string, landSizeM2: number, carry: CarrySelection) => {
     try {
-      await createNewSeason(seasonCode, landSizeM2);
+      await createNewSeason(seasonCode, landSizeM2, carry);
       setShowNewSeasonModal(false);
     } catch (error) {
-      // Error handled in context
+      Alert.alert('Gagal', 'Musim baru gagal dibuat. Data musim lama tidak berubah.');
     }
   };
 
@@ -252,6 +284,8 @@ export default function DashboardScreen() {
           onNewSeason={() => setShowNewSeasonModal(true)}
         />
 
+        <BackupWarningCard />
+
         {/* Cuaca & Rekomendasi Pintar */}
         <WeatherWidget
           latitude={weatherCoords.latitude}
@@ -270,6 +304,8 @@ export default function DashboardScreen() {
           </View>
         ) : (
           <>
+            <CarryInfoCard carry={seasonCarry} />
+
             {/* Zona Keuangan Utama */}
             <ProfitWaterfallCard
               totalRevenue={totalRevenueEstimate}
@@ -282,7 +318,7 @@ export default function DashboardScreen() {
               totalExpenses={totalExpenses}
               totalRevenue={totalRevenueEstimate}
               totalGKG={totalGKG}
-              avgOrRefPrice={refPrice || avgPricePerKg}
+              avgOrRefPrice={refPrice}
             />
 
             {/* Zona Anggaran */}
@@ -310,9 +346,13 @@ export default function DashboardScreen() {
               totalRevenueUnpaid={unpaidRevenue}
               totalExpensesPaid={totalExpensesPaid}
               totalExpensesUnpaid={unpaidAmount}
-              loanIn={totalLoanIn}
-              loanOut={totalLoanOut}
-              zakatRp={zakatSummary.zakatRp}
+              loanIn={loanInTotals.principal}
+              loanInPaid={loanInTotals.paid}
+              loanInRemaining={loanInTotals.remaining}
+              loanOut={loanOutTotals.principal}
+              loanOutPaid={loanOutTotals.paid}
+              loanOutRemaining={loanOutTotals.remaining}
+              zakatRp={cashZakatRp}
             />
 
             {/* Petak Lahan (multi-lahan) */}
@@ -322,6 +362,8 @@ export default function DashboardScreen() {
               onEditPlot={(p) => { setEditingPlot(p); setPlotModalVisible(true); }}
               onDeletePlot={(p) => deletePlot(p.id)}
             />
+
+            <PlotProfitCard report={plotProfits} landSizeM2={landSizeM2} />
 
             {/* KPI Metrics */}
             <KpiMetrics
@@ -339,10 +381,10 @@ export default function DashboardScreen() {
               <>
                 <UnsoldGrainCard
                   unsoldKgGKG={unsoldGKG}
-                  refPricePerKg={refPrice || 0}
+                  refPricePerKg={refPrice}
                   onUpdateRefPrice={handleUpdateRefPrice}
                   totalExpenses={totalExpenses}
-                  totalRevenueSold={totalRevenue}
+                  totalRevenueSold={realizedRevenue}
                   totalRevenueEstimate={totalRevenueEstimate}
                   zakatRp={zakatSummary.zakatRp}
                 />
@@ -350,7 +392,7 @@ export default function DashboardScreen() {
                 <PriceSimulatorCard
                   unsoldKgGKG={unsoldGKG}
                   totalExpenses={totalExpenses}
-                  totalRevenueSold={totalRevenue}
+                  totalRevenueSold={realizedRevenue}
                   zakatRp={zakatSummary.zakatRp}
                   minPrice={hpp}
                   maxPrice={hpp * 2}

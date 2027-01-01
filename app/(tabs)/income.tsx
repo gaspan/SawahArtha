@@ -15,7 +15,7 @@ import { useFocusEffect } from 'expo-router';
 import { useIncome } from '../../src/hooks/useIncome';
 import { useSales } from '../../src/hooks/useSales';
 import { formatIDR } from '../../src/utils/currency';
-import { getZakatSummary } from '../../src/utils/zakat';
+import { getZakatSummary, resolveRefPrice, resolveValuationPrice } from '../../src/utils/zakat';
 import { SPACING, BORDER_RADIUS, FONT_WEIGHT, SHADOW, type ThemeColors } from '../../src/constants/theme';
 import { useTheme, useThemedStyles } from '../../src/context/ThemeContext';
 
@@ -25,6 +25,11 @@ import StockCard from '../../src/components/StockCard';
 import SalesForm from '../../src/components/SalesForm';
 import SalesList from '../../src/components/SalesList';
 import ZakatSection from '../../src/components/ZakatSection';
+import { computeSeasonStock, getSeasonCarry } from '../../src/utils/seasonStock';
+import { useSeason } from '../../src/context/SeasonContext';
+import EditSheet from '../../src/components/EditSheet';
+import type { Income, IncomeUpdate } from '../../src/database/incomeService';
+import type { Sale, SaleUpdate } from '../../src/database/salesService';
 import MarkPaidModal from '../../src/components/MarkPaidModal';
 
 type SubTab = 'panen' | 'jual';
@@ -32,6 +37,7 @@ type SubTab = 'panen' | 'jual';
 export default function IncomeScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
+  const { selectedSeason, seasons } = useSeason();
   const {
     incomeRecords,
     totalGKG,
@@ -39,6 +45,7 @@ export default function IncomeScreen() {
     totalGacongWeight,
     isLoading: incomeLoading,
     addIncome,
+    updateIncome,
     deleteIncome,
     updateIncomeGKG,
     refreshIncome,
@@ -59,13 +66,29 @@ export default function IncomeScreen() {
   } = useSales();
 
   const [subTab, setSubTab] = useState<SubTab>('panen');
+  const [editingIncome, setEditingIncome] = useState<Income | null>(null);
+  const [editingSale, setEditingSale] = useState<Sale | null>(null);
   const [markingPaidId, setMarkingPaidId] = useState<number | null>(null);
   const isLoading = incomeLoading || salesLoading;
 
-  const zakatSummary = getZakatSummary(totalGKG, avgPricePerKg);
-  const netRevenue = totalRevenue - zakatSummary.zakatRp;
-  const stockRemaining = Math.max(0, totalGKG - totalGKGSold);
-  const gacongValueRp = totalGacongWeight * avgPricePerKg;
+  const refPrice = resolveRefPrice(
+    seasons.find((s) => s.season_code === selectedSeason)?.ref_price_per_kg,
+    avgPricePerKg,
+  );
+  const valuationPrice = resolveValuationPrice(avgPricePerKg, refPrice);
+  const zakatSummary = getZakatSummary(totalGKG, valuationPrice);
+  const carry = getSeasonCarry(seasons, selectedSeason);
+  const { unsoldGkg: stockRemaining, revenueEstimate } = computeSeasonStock({
+    harvestedGkg: totalGKG,
+    soldGkg: totalGKGSold,
+    salesRevenue: totalRevenue,
+    refPrice,
+    carry,
+  });
+  const netRevenue = revenueEstimate - zakatSummary.zakatRp;
+  // Bagian stok keluar yang harus ditutup oleh panen musim ini
+  const neededFromHarvest = Math.max(0, totalGKGSold + carry.carriedOutGkg - carry.openingGkg);
+  const gacongValueRp = totalGacongWeight * valuationPrice;
 
   useFocusEffect(
     useCallback(() => {
@@ -74,20 +97,7 @@ export default function IncomeScreen() {
     }, [refreshIncome, refreshSales]),
   );
 
-  const handleAddIncome = async (data: {
-    gkp_weight: number;
-    gkg_weight: number;
-    gacong_type: string;
-    gacong_input: number;
-    gacong_weight: number;
-    net_gkp: number;
-    harvest_method: 'mandiri' | 'maro';
-    grain_unit: 'gkp' | 'gkg';
-    gross_weight: number;
-    share_percent: number;
-    owner_share_weight: number;
-    plot_id?: number | null;
-  }) => {
+  const handleAddIncome = async (data: IncomeUpdate) => {
     try {
       await addIncome(data);
       Alert.alert('Berhasil ✅', 'Data panen berhasil disimpan!');
@@ -96,14 +106,7 @@ export default function IncomeScreen() {
     }
   };
 
-  const handleAddSale = async (data: {
-    gkg_sold: number;
-    price_per_kg: number;
-    total_revenue: number;
-    is_paid: number;
-    buyer_name: string;
-    note: string;
-  }) => {
+  const handleAddSale = async (data: SaleUpdate) => {
     try {
       await addSale(data);
       Alert.alert('Berhasil ✅', 'Data penjualan berhasil disimpan!');
@@ -112,9 +115,37 @@ export default function IncomeScreen() {
     }
   };
 
-  const handleUpdateSale = async (id: number, gkgSold: number, pricePerKg: number) => {
+  const handleUpdateIncome = async (data: IncomeUpdate) => {
+    if (!editingIncome) return;
+    const { id, gkg_weight: oldGKG } = editingIncome;
+    const save = async () => {
+      try {
+        await updateIncome(id, data);
+        setEditingIncome(null);
+      } catch (error) {
+        Alert.alert('Error', 'Gagal memperbarui data panen.');
+      }
+    };
+    const newTotal = totalGKG - oldGKG + data.gkg_weight;
+    if (data.gkg_weight < oldGKG && newTotal < neededFromHarvest) {
+      Alert.alert(
+        'Perhatian',
+        `Total GKG menjadi ${newTotal.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg, lebih kecil dari yang sudah terjual atau dibawa ke musim lain (${neededFromHarvest.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg). Tetap simpan?`,
+        [
+          { text: 'Batal', style: 'cancel' },
+          { text: 'Simpan', onPress: save },
+        ],
+      );
+      return;
+    }
+    await save();
+  };
+
+  const handleUpdateSale = async (data: SaleUpdate) => {
+    if (!editingSale) return;
     try {
-      await updateSale(id, gkgSold, pricePerKg);
+      await updateSale(editingSale.id, data);
+      setEditingSale(null);
     } catch (error) {
       Alert.alert('Error', 'Gagal memperbarui penjualan.');
     }
@@ -177,7 +208,7 @@ export default function IncomeScreen() {
           </View>
         )}
 
-        <StockCard totalGKG={totalGKG} totalGKPSold={totalGKGSold} />
+        <StockCard totalGKG={totalGKG} totalGKPSold={totalGKGSold} remaining={stockRemaining} carry={carry} />
 
         <View style={styles.subTabRow}>
           <TouchableOpacity
@@ -208,26 +239,27 @@ export default function IncomeScreen() {
         ) : subTab === 'panen' ? (
           <>
             <IncomeForm onSubmit={handleAddIncome} />
-            <ZakatSection totalGKG={totalGKG} avgPricePerKg={avgPricePerKg} />
+            <ZakatSection totalGKG={totalGKG} avgPricePerKg={valuationPrice} />
             <View style={styles.listSection}>
               <Text style={styles.sectionTitle}>Riwayat Panen ({incomeRecords.length})</Text>
               <IncomeList
                 records={incomeRecords}
-                totalGKGSold={totalGKGSold}
+                totalGKGSold={neededFromHarvest}
                 onDelete={deleteIncome}
                 onUpdateGKG={updateIncomeGKG}
+                onEdit={setEditingIncome}
               />
             </View>
           </>
         ) : (
           <>
             <SalesForm stockRemaining={stockRemaining} onSubmit={handleAddSale} />
-            <ZakatSection totalGKG={totalGKG} avgPricePerKg={avgPricePerKg} />
+            <ZakatSection totalGKG={totalGKG} avgPricePerKg={valuationPrice} />
             <View style={styles.listSection}>
               <Text style={styles.sectionTitle}>Riwayat Penjualan ({sales.length})</Text>
               <SalesList
                 sales={sales}
-                onUpdate={handleUpdateSale}
+                onEdit={setEditingSale}
                 onDelete={handleDeleteSale}
                 onMarkPaid={(id) => setMarkingPaidId(id)}
               />
@@ -237,6 +269,31 @@ export default function IncomeScreen() {
 
         <View style={{ height: SPACING.xl }} />
       </ScrollView>
+
+      <EditSheet visible={editingIncome !== null} title="✏️ Edit Panen" onClose={() => setEditingIncome(null)}>
+        {editingIncome && (
+          <IncomeForm key={editingIncome.id} initial={editingIncome} onSubmit={handleUpdateIncome} />
+        )}
+      </EditSheet>
+
+      <EditSheet visible={editingSale !== null} title="✏️ Edit Penjualan" onClose={() => setEditingSale(null)}>
+        {editingSale && (
+          <SalesForm
+            key={editingSale.id}
+            initial={editingSale}
+            stockRemaining={
+              computeSeasonStock({
+                harvestedGkg: totalGKG,
+                soldGkg: totalGKGSold - editingSale.gkg_sold,
+                salesRevenue: 0,
+                refPrice: 0,
+                carry,
+              }).unsoldGkg
+            }
+            onSubmit={handleUpdateSale}
+          />
+        )}
+      </EditSheet>
 
       <MarkPaidModal
         visible={markingPaidId !== null}

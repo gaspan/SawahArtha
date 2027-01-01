@@ -14,6 +14,7 @@ import {
   getTotalUnpaidRevenue,
   type Sale,
   type SaleInput,
+  type SaleUpdate,
 } from '../database/salesService';
 
 interface UseSalesReturn {
@@ -25,7 +26,7 @@ interface UseSalesReturn {
   unpaidRevenue: number;
   isLoading: boolean;
   addSale: (input: Omit<SaleInput, 'season_code'>) => Promise<void>;
-  updateSale: (id: number, gkgSold: number, pricePerKg: number) => Promise<void>;
+  updateSale: (id: number, sale: SaleUpdate) => Promise<void>;
   deleteSale: (id: number) => Promise<void>;
   markPaid: (id: number, paymentDate: string) => Promise<void>;
   refreshSales: () => Promise<void>;
@@ -78,8 +79,8 @@ export function useSales(): UseSalesReturn {
   );
 
   const updateSale = useCallback(
-    async (id: number, gkgSold: number, pricePerKg: number) => {
-      await updateSaleDB(db, id, gkgSold, pricePerKg);
+    async (id: number, sale: SaleUpdate) => {
+      await updateSaleDB(db, id, sale);
       await refreshSales();
     },
     [db, refreshSales],
