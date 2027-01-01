@@ -115,6 +115,7 @@ Pengingat terjadwal offline via `expo-notifications` (tanpa server):
 *   **Jadwal Tani** (opsional): pukul 07:00 pada hari jadwal di kalender tanam; bila kalender masih kosong, pengingat umum harian.
 *   **Kontrol di Settings**: toggle notifikasi, toggle jadwal tani, dan tombol "Kirim Notifikasi Uji" (muncul 5 detik) untuk memverifikasi izin.
 *   **Sinkronisasi Otomatis**: jadwal dihitung ulang dari data SQLite setiap aplikasi dibuka/fokus, sehingga selalu mengikuti kondisi hutang & anggaran terbaru.
+*   **Cek Ulang Keluhan**: pukul 07:00 pada tanggal cek ulang keluhan tanaman yang belum selesai.
 
 ### 12. Multi-Lahan (Petak) 🌱
 Satu musim tanam dapat dipecah menjadi beberapa petak lahan:
@@ -131,6 +132,7 @@ Tab kelima untuk mencatat kronologi kegiatan di sawah:
 *   **Riwayat Kronologis**: diurutkan dari terbaru, menampilkan badge jenis, label "Hari ini", nama petak, dan catatan, dengan opsi hapus berkonfirmasi.
 
 *   **Kalender Tanam** (sub-tab 🌱 Jadwal): isi tanggal tanam, varietas, umur varietas, dan umur bibit, lalu jadwal pupuk, penyiangan, cek hama, pengeringan, dan perkiraan panen tersusun otomatis. Tombol **Catat** menyimpan kegiatan ke jurnal; **Lewati** menutup jadwal yang tidak dikerjakan. Acuan waktunya tertulis di `src/utils/plantingSchedule.ts`.
+*   **Keluhan** (sub-tab 🩺 Keluhan): foto dan gejala tanaman sakit, lalu maksimal tiga kemungkinan hama atau penyakit beserta cara memastikannya, tindakan tanpa obat, ambang, dan bahan aktif. Bekerja tanpa internet; pengguna yang memilih mana yang cocok. Dosis dan merek tidak ditampilkan. Data di `src/utils/paddyProblems.ts`.
 
 ### 14. Laporan PDF Musim 📄
 Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Data & Backup → **Laporan PDF Musim**):

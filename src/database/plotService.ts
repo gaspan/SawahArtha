@@ -131,5 +131,9 @@ export async function deletePlot(
       'UPDATE plantings SET plot_id = NULL WHERE plot_id = ?',
       [id]
     );
+    await db.runAsync(
+      'UPDATE complaints SET plot_id = NULL WHERE plot_id = ?',
+      [id]
+    );
   });
 }

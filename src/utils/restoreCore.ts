@@ -50,10 +50,16 @@ const ROW_TABLES: TableSpec[] = [
     refs: [{ column: 'expense_id', table: 'expenses', required: true }],
     anchors: ['expense_id', 'image_uri'],
   },
+  { name: 'complaints', refs: [PLOT_REF], anchors: ['season_code', 'date', 'symptoms'] },
+  {
+    name: 'complaint_photos',
+    refs: [{ column: 'complaint_id', table: 'complaints', required: true }],
+    anchors: ['complaint_id', 'image_uri'],
+  },
 ];
 
 export const UID_TABLES = ROW_TABLES.map((t) => t.name);
-export const PHOTO_TABLES = ['diary_photos', 'receipt_images'];
+export const PHOTO_TABLES = ['diary_photos', 'receipt_images', 'complaint_photos'];
 export const BACKUP_TABLES = ['seasons', 'budgets', ...UID_TABLES];
 
 /** Tidak dipulihkan: milik perangkat ini, bukan data pengguna. */
@@ -147,7 +153,12 @@ function findLegacyMatch(spec: TableSpec, row: Row, local: Row[], claimed: Set<n
     if (byId) return byId;
   }
   const keys = Object.keys(row).filter((k) => !NOT_COMPARED.has(k));
-  return free.find((l) => keys.every((k) => !(k in l) || same(l[k], row[k])));
+  // Nama berkas foto tidak berubah saat dipulihkan, jadi nama berbeda = foto berbeda.
+  return free.find(
+    (l) =>
+      photoBaseName(l.image_uri) === photoBaseName(row.image_uri) &&
+      keys.every((k) => !(k in l) || same(l[k], row[k]))
+  );
 }
 
 async function restoreSettings(db: SQLiteDatabase, rows: Row[], fresh: boolean): Promise<void> {

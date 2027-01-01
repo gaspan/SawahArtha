@@ -130,6 +130,37 @@ export function computeFarmNotifications(tasks: FarmTaskForNotif[], now: Date): 
   return out;
 }
 
+export interface ComplaintForNotif {
+  id: number;
+  /** Masalah yang dipilih, atau null bila belum pasti */
+  problem: string | null;
+  plot_name: string | null;
+  recheck_date: string;
+}
+
+/** Cek ulang keluhan pukul 07.00 pada harinya; bila sudah lewat, besok pagi. */
+export function computeComplaintNotifications(
+  complaints: ComplaintForNotif[],
+  now: Date
+): PlannedNotification[] {
+  return complaints.map((c) => {
+    const triggerAt = new Date(`${c.recheck_date}T00:00:00`);
+    triggerAt.setHours(FARM_HOUR, 0, 0, 0);
+    if (triggerAt.getTime() <= now.getTime()) {
+      triggerAt.setTime(now.getTime());
+      triggerAt.setDate(triggerAt.getDate() + 1);
+      triggerAt.setHours(FARM_HOUR, 0, 0, 0);
+    }
+    const subject = [c.problem ?? 'Keluhan tanaman', c.plot_name].filter(Boolean).join(' · ');
+    return {
+      id: `complaint_${c.id}`,
+      title: 'Cek ulang tanaman 🩺',
+      body: `${subject}. Lihat apakah sudah membaik, lalu perbarui di Jurnal.`,
+      triggerAt,
+    };
+  });
+}
+
 /**
  * If any budget category is >= 100% (danger) or >= 80% (warning),
  * return the daily summary body; otherwise null.

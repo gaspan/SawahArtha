@@ -32,12 +32,14 @@ import { useActivities, type ActivityType } from '../../src/hooks/useActivities'
 import { usePlots } from '../../src/hooks/usePlots';
 import { usePlantings } from '../../src/hooks/usePlantings';
 import { useDiaryPhotos } from '../../src/hooks/useDiaryPhotos';
+import { useComplaints } from '../../src/hooks/useComplaints';
 import { ACTIVITY_TYPES, type FarmingActivity } from '../../src/database/activityService';
 import {
   getPlantingDate,
   computeDaysSincePlanting,
   detectFarmingStage,
 } from '../../src/database/diaryService';
+import { RECHECK_DAYS } from '../../src/database/complaintService';
 import type { Planting, PlantingInput } from '../../src/database/plantingService';
 import { syncScheduledNotifications } from '../../src/services/notificationService';
 import { PLANT_TASK, type ScheduledTask } from '../../src/utils/plantingSchedule';
@@ -48,7 +50,15 @@ import PlotPicker from '../../src/components/PlotPicker';
 import DateField from '../../src/components/DateField';
 import PhotoUploader from '../../src/components/PhotoUploader';
 import PhotoTimeline from '../../src/components/PhotoTimeline';
-import { formatDate, toLocalDateString } from '../../src/utils/dateUtil';
+import ComplaintTab from '../../src/components/ComplaintTab';
+import { addDays, formatDate, toLocalDateString } from '../../src/utils/dateUtil';
+
+const MAIN_TABS = [
+  { key: 'catat', icon: '📝', label: 'Kegiatan' },
+  { key: 'jadwal', icon: '🌱', label: 'Jadwal' },
+  { key: 'keluhan', icon: '🩺', label: 'Keluhan' },
+  { key: 'foto', icon: '📷', label: 'Foto' },
+] as const;
 
 export default function JournalScreen() {
   const db = useSQLiteContext();
@@ -60,8 +70,10 @@ export default function JournalScreen() {
   const { plantings, addPlanting, updatePlanting, setTaskSkipped, deletePlanting, refreshPlantings } = usePlantings();
   const { notificationsEnabled, farmReminderEnabled } = useSettings();
   const { photos, isLoading: photosLoading, addPhoto, deletePhoto, refreshPhotos } = useDiaryPhotos();
+  const complaintData = useComplaints();
+  const { refreshComplaints, updateComplaint } = complaintData;
 
-  const [mainTab, setMainTab] = useState<'catat' | 'jadwal' | 'foto'>('catat');
+  const [mainTab, setMainTab] = useState<(typeof MAIN_TABS)[number]['key']>('catat');
   const [filter, setFilter] = useState<ActivityType | null>(null);
   const [title, setTitle] = useState('');
   const [type, setType] = useState<ActivityType>('Tanam');
@@ -71,6 +83,9 @@ export default function JournalScreen() {
   const [editingId, setEditingId] = useState<number | null>(null);
   /** Jadwal kalender tanam yang sedang dicatat lewat form kegiatan */
   const [recordingTask, setRecordingTask] = useState<{ plantingId: number; key: string } | null>(null);
+  /** Keluhan yang tindakannya sedang dicatat lewat form kegiatan */
+  const [recordingComplaint, setRecordingComplaint] = useState<number | null>(null);
+  const [openComplaint, setOpenComplaint] = useState<number | null>(null);
   const [plantingSheet, setPlantingSheet] = useState<{ planting?: Planting } | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   const [expandedForm, setExpandedForm] = useState(false);
@@ -88,7 +103,8 @@ export default function JournalScreen() {
       refreshPhotos();
       refreshPlots();
       refreshPlantings();
-    }, [refreshActivities, refreshPhotos, refreshPlots, refreshPlantings])
+      refreshComplaints();
+    }, [refreshActivities, refreshPhotos, refreshPlots, refreshPlantings, refreshComplaints])
   );
 
   /** Hitung ulang pengingat segera, tanpa menunggu app dibuka lagi. */
@@ -113,16 +129,22 @@ export default function JournalScreen() {
       if (editingId !== null) await updateActivity(editingId, input);
       else await addActivity({ ...input, task: recordingTask ?? undefined });
       await refreshPlantings();
+      if (recordingComplaint !== null) {
+        await updateComplaint(recordingComplaint, {
+          status: 'ditangani',
+          recheck_date: addDays(date, RECHECK_DAYS.afterTreatment),
+        });
+      }
       syncReminders();
     } catch (error) {
       console.error('Error saving activity:', error);
       Alert.alert('Error', 'Gagal menyimpan kegiatan.');
       return;
     }
-    const fromSchedule = recordingTask !== null;
+    const origin = recordingTask ? 'jadwal' : recordingComplaint !== null ? 'keluhan' : null;
     closeForm();
-    if (fromSchedule) {
-      setMainTab('jadwal');
+    if (origin) {
+      setMainTab(origin);
       return;
     }
     if (!wasEditing) Alert.alert('✅ Tercatat', 'Kegiatan berhasil dicatat di jurnal.');
@@ -131,6 +153,7 @@ export default function JournalScreen() {
   const closeForm = () => {
     setEditingId(null);
     setRecordingTask(null);
+    setRecordingComplaint(null);
     setTitle('');
     setNote('');
     setSelectedPlotId(null);
@@ -138,8 +161,11 @@ export default function JournalScreen() {
     setExpandedForm(false);
   };
 
+  const scrollToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
+
   const handleRecordTask = (planting: Planting, task: ScheduledTask) => {
     setEditingId(null);
+    setRecordingComplaint(null);
     setRecordingTask({ plantingId: planting.id, key: task.key });
     setType(task.type);
     setTitle(
@@ -203,6 +229,7 @@ export default function JournalScreen() {
 
   const handleEdit = (a: FarmingActivity) => {
     setRecordingTask(null);
+    setRecordingComplaint(null);
     setEditingId(a.id);
     setType(a.activity_type);
     setTitle(a.title);
@@ -307,35 +334,26 @@ export default function JournalScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Main tabs: Catatan vs Foto */}
+        {/* Sub-tab */}
         <View style={styles.mainTabRow}>
-          <TouchableOpacity
-            style={[styles.mainTab, mainTab === 'catat' && styles.mainTabActive]}
-            onPress={() => setMainTab('catat')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.mainTabText, mainTab === 'catat' && { color: colors.primaryDark }]}>
-              📝 Kegiatan
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.mainTab, mainTab === 'jadwal' && styles.mainTabActive]}
-            onPress={() => setMainTab('jadwal')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.mainTabText, mainTab === 'jadwal' && { color: colors.primaryDark }]}>
-              🌱 Jadwal
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.mainTab, mainTab === 'foto' && styles.mainTabActive]}
-            onPress={() => setMainTab('foto')}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.mainTabText, mainTab === 'foto' && { color: colors.primaryDark }]}>
-              📷 Foto ({photos.length})
-            </Text>
-          </TouchableOpacity>
+          {MAIN_TABS.map((tab) => {
+            const active = mainTab === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={[styles.mainTab, active && styles.mainTabActive]}
+                onPress={() => setMainTab(tab.key)}
+                activeOpacity={0.7}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={styles.mainTabIcon}>{tab.icon}</Text>
+                <Text style={[styles.mainTabText, active && { color: colors.primaryDark }]} numberOfLines={1}>
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {mainTab === 'catat' ? (
@@ -377,7 +395,7 @@ export default function JournalScreen() {
           activeOpacity={0.7}
         >
           <Text style={styles.addCardText}>
-            {editingId !== null ? '✕ Batal Edit' : recordingTask ? '✕ Batal Catat Jadwal' : expandedForm ? '✕ Tutup Form' : '+ Catat Kegiatan Baru'}
+            {editingId !== null ? '✕ Batal Edit' : recordingTask ? '✕ Batal Catat Jadwal' : recordingComplaint !== null ? '✕ Batal Catat Tindakan' : expandedForm ? '✕ Tutup Form' : '+ Catat Kegiatan Baru'}
           </Text>
         </TouchableOpacity>
 
@@ -553,6 +571,27 @@ export default function JournalScreen() {
           </>
         )}
         </>
+        ) : mainTab === 'keluhan' ? (
+          <ComplaintTab
+            data={complaintData}
+            plots={plots}
+            plantings={plantings}
+            remindersOn={notificationsEnabled}
+            openId={openComplaint}
+            onOpen={setOpenComplaint}
+            onRecord={(complaint, kind, problem) => {
+              closeForm();
+              setRecordingComplaint(complaint.id);
+              setType(kind === 'semprot' ? 'Semprot' : 'Lainnya');
+              setTitle(`${kind === 'semprot' ? 'Semprot' : 'Kendalikan'} ${problem?.name ?? 'hama'}`);
+              setSelectedPlotId(complaint.plot_id);
+              setExpandedForm(true);
+              setMainTab('catat');
+              scrollToTop();
+            }}
+            onRemindersChanged={syncReminders}
+            scrollToTop={scrollToTop}
+          />
         ) : (
         <>
         {/* Photo Diary */}
@@ -882,6 +921,9 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../../src/constants/
     mainTabActive: {
       borderColor: colors.primary,
       backgroundColor: colors.primaryLight,
+    },
+    mainTabIcon: {
+      fontSize: fs.md,
     },
     mainTabText: {
       fontSize: fs.sm,

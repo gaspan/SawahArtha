@@ -16,12 +16,15 @@ interface PhotoUploaderProps {
   onPhotoSelected: (uri: string, fileSize: number) => void;
   maxSizeMB?: number;
   quality?: number;
+  /** Folder penyimpanan di dalam data app */
+  folder?: string;
 }
 
 export default function PhotoUploader({ 
   onPhotoSelected, 
   maxSizeMB = 5,
-  quality = 0.7 
+  quality = 0.7,
+  folder = 'diary_photos/',
 }: PhotoUploaderProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
@@ -120,7 +123,7 @@ export default function PhotoUploader({
 
       // Save to app directory
       const fileName = `photo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
-      const destDir = FileSystem.documentDirectory + 'diary_photos/';
+      const destDir = FileSystem.documentDirectory + folder;
       
       // Create directory if it doesn't exist
       const dirInfo = await FileSystem.getInfoAsync(destDir);

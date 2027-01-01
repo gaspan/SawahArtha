@@ -3,6 +3,7 @@
  * Local scheduled notifications via expo-notifications:
  *  - Reminder jatuh tempo hutang (H-3 & H-0, lalu harian jika overdue)
  *  - Peringatan anggaran terlampaui (harian saat ada kategori >= 80%)
+ *  - Cek ulang keluhan tanaman yang belum selesai
  *  - Pengingat jadwal tani (opsional): per jadwal kalender tanam, atau harian bila kalender kosong
  *
  * Expo Go (SDK 53+) removed expo-notifications — importing/requiring it at
@@ -15,11 +16,13 @@ import { type SQLiteDatabase } from 'expo-sqlite';
 import { getDebtBalance, type Debt } from '../database/debtService';
 import type { Planting } from '../database/plantingService';
 import { buildSchedule, type RecordedTask } from '../utils/plantingSchedule';
+import { findProblem } from '../utils/paddyProblems';
 import { toLocalDateString } from '../utils/dateUtil';
 import { getSetting, SETTING_KEYS } from '../database/settingsService';
 import {
   computeDebtNotifications,
   computeBudgetWarningBody,
+  computeComplaintNotifications,
   computeFarmNotifications,
   REMINDER_HOUR,
   FARM_HOUR,
@@ -195,6 +198,24 @@ export async function syncScheduledNotifications(
   }
 
   await schedulePlanned(computeDebtNotifications(debts, new Date()));
+
+  const complaints = await db.getAllAsync<{
+    id: number;
+    problem_key: string | null;
+    plot_name: string | null;
+    recheck_date: string;
+  }>(`
+    SELECT c.id, c.problem_key, c.recheck_date, p.name AS plot_name FROM complaints c
+    JOIN seasons s ON s.season_code = c.season_code AND s.is_active = 1
+    LEFT JOIN plots p ON p.id = c.plot_id
+    WHERE c.status <> 'selesai' AND c.recheck_date IS NOT NULL
+  `);
+  await schedulePlanned(
+    computeComplaintNotifications(
+      complaints.map((c) => ({ ...c, problem: findProblem(c.problem_key)?.name ?? null })),
+      new Date()
+    )
+  );
 }
 
 export async function sendTestNotification(): Promise<void> {

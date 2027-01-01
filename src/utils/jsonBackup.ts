@@ -23,6 +23,7 @@ const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
 const PHOTO_DIRS: Record<string, string> = {
   diary_photos: 'diary_photos/',
   receipt_images: 'receipts/',
+  complaint_photos: 'complaint_photos/',
 };
 
 export async function buildBackupData(
