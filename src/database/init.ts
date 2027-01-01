@@ -464,6 +464,28 @@ export async function initializeDatabase(db: SQLiteDatabase): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_diary_photos_season_date ON diary_photos(season_code, taken_at DESC);
   `);
 
+  // Migrate: keluhan tanaman beserta fotonya
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS complaints (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      season_code TEXT NOT NULL,
+      plot_id INTEGER,
+      date TEXT NOT NULL,
+      symptoms TEXT NOT NULL DEFAULT '',
+      note TEXT,
+      problem_key TEXT,
+      status TEXT NOT NULL DEFAULT 'baru',
+      recheck_date TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_complaints_season ON complaints(season_code, date DESC);
+    CREATE TABLE IF NOT EXISTS complaint_photos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      complaint_id INTEGER NOT NULL,
+      image_uri TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_complaint_photos ON complaint_photos(complaint_id);
+  `);
+
   // Migrate: uid per baris agar restore antar-HP tidak bergantung pada ID autoincrement
   for (const table of UID_TABLES) {
     try {
