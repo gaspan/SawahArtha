@@ -18,36 +18,40 @@ import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { formatCurrencyInput, formatIDR } from '../utils/currency';
 import { usePlots } from '../hooks/usePlots';
 import PlotPicker from './PlotPicker';
+import DateField from './DateField';
+import { toLocalDateString } from '../utils/dateUtil';
+import type { Sale, SaleUpdate } from '../database/salesService';
 
 interface Props {
+  /** Stok yang boleh dijual; saat edit sudah termasuk berat penjualan ini. */
   stockRemaining: number;
-  onSubmit: (data: {
-    gkg_sold: number;
-    price_per_kg: number;
-    total_revenue: number;
-    is_paid: number;
-    buyer_name: string;
-    note: string;
-    plot_id?: number | null;
-  }) => void;
+  /** Isi untuk mode edit; form dipasang ulang per catatan. */
+  initial?: Sale;
+  onSubmit: (data: SaleUpdate) => void;
 }
 
-export default function SalesForm({ stockRemaining, onSubmit }: Props) {
+export default function SalesForm({ stockRemaining, initial, onSubmit }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { plots } = usePlots();
 
-  const [gkgInput, setGkgInput] = useState('');
-  const [priceDisplay, setPriceDisplay] = useState('');
-  const [priceValue, setPriceValue] = useState(0);
-  const [buyerName, setBuyerName] = useState('');
-  const [note, setNote] = useState('');
-  const [isPaid, setIsPaid] = useState(true);
-  const [selectedPlotId, setSelectedPlotId] = useState<number | null>(null);
+  const initialPrice = Math.round(initial?.price_per_kg ?? 0);
+  const [gkgInput, setGkgInput] = useState(initial ? String(initial.gkg_sold) : '');
+  const [priceDisplay, setPriceDisplay] = useState(
+    initialPrice > 0 ? formatCurrencyInput(String(initialPrice)).display : '',
+  );
+  const [priceValue, setPriceValue] = useState(initialPrice);
+  const [buyerName, setBuyerName] = useState(initial?.buyer_name ?? '');
+  const [note, setNote] = useState(initial?.note ?? '');
+  const [isPaid, setIsPaid] = useState(initial ? !!initial.is_paid : true);
+  const [selectedPlotId, setSelectedPlotId] = useState<number | null>(initial?.plot_id ?? null);
+  const [date, setDate] = useState(initial?.date ?? toLocalDateString());
 
   const gkgSold = parseFloat(gkgInput) || 0;
   const totalRevenue = gkgSold > 0 && priceValue > 0 ? gkgSold * priceValue : 0;
-  const isValid = gkgSold > 0 && gkgSold <= stockRemaining && priceValue > 0;
+  // Saat edit, berat semula selalu boleh disimpan walau stok sudah terlanjur minus
+  const maxGkg = Math.max(stockRemaining, initial?.gkg_sold ?? 0);
+  const isValid = gkgSold > 0 && gkgSold <= maxGkg && priceValue > 0;
 
   const handlePriceChange = useCallback((text: string) => {
     const { display, value } = formatCurrencyInput(text);
@@ -69,7 +73,7 @@ export default function SalesForm({ stockRemaining, onSubmit }: Props) {
   const handleSubmit = () => {
     if (!isValid) return;
 
-    if (gkgSold > stockRemaining) {
+    if (gkgSold > maxGkg) {
       Alert.alert('Stok Tidak Cukup', `Stok tersisa hanya ${stockRemaining.toLocaleString('id-ID')} kg GKG.`);
       return;
     }
@@ -82,7 +86,9 @@ export default function SalesForm({ stockRemaining, onSubmit }: Props) {
       buyer_name: buyerName.trim(),
       note: note.trim(),
       plot_id: selectedPlotId,
+      date,
     });
+    if (initial) return;
 
     setGkgInput('');
     setPriceDisplay('');
@@ -91,6 +97,7 @@ export default function SalesForm({ stockRemaining, onSubmit }: Props) {
     setNote('');
     setIsPaid(true);
     setSelectedPlotId(null);
+    setDate(toLocalDateString());
   };
 
   return (
@@ -98,6 +105,8 @@ export default function SalesForm({ stockRemaining, onSubmit }: Props) {
       <Text style={styles.stockHint}>
         Stok tersedia: {stockRemaining.toLocaleString('id-ID', { maximumFractionDigits: 1 })} kg GKG
       </Text>
+
+      <DateField label="Tanggal Jual" value={date} onChange={setDate} />
 
       <View style={styles.fieldGroup}>
         <View style={styles.labelRow}>
@@ -124,7 +133,7 @@ export default function SalesForm({ stockRemaining, onSubmit }: Props) {
             <Text style={styles.unitSuffixText}>kg</Text>
           </View>
         </View>
-        {gkgSold > stockRemaining && (
+        {gkgSold > maxGkg && (
           <Text style={styles.errorText}>Melebihi stok tersedia</Text>
         )}
       </View>
@@ -231,7 +240,7 @@ export default function SalesForm({ stockRemaining, onSubmit }: Props) {
         disabled={!isValid}
         activeOpacity={0.8}
       >
-        <Text style={styles.submitButtonText}>💾 Simpan Penjualan</Text>
+        <Text style={styles.submitButtonText}>{initial ? '💾 Simpan Perubahan' : '💾 Simpan Penjualan'}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -400,6 +409,7 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     backgroundColor: colors.primary,
   },
   radioLabel: {
+    flexShrink: 1,
     fontSize: fs.sm,
     fontWeight: FONT_WEIGHT.medium,
     color: colors.textSecondary,

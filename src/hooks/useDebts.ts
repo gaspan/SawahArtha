@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useSeason } from '../context/SeasonContext';
 import {
@@ -8,8 +8,11 @@ import {
   getOverdueCount,
   addDebt as addDebtDB,
   addPayment as addPaymentDB,
+  updateDebt as updateDebtDB,
   deleteDebt as deleteDebtDB,
+  sumDebts,
   type Debt,
+  type DebtTotals,
   type DebtInput,
   type DebtPayment,
 } from '../database/debtService';
@@ -20,9 +23,12 @@ interface UseDebtsReturn {
   loanOut: Debt[];
   totalLoanIn: number;
   totalLoanOut: number;
+  loanInTotals: DebtTotals;
+  loanOutTotals: DebtTotals;
   overdueCount: number;
   isLoading: boolean;
   addDebt: (debt: Omit<DebtInput, 'season_code'>) => Promise<void>;
+  updateDebt: (id: number, debt: Required<Omit<DebtInput, 'season_code'>>) => Promise<void>;
   addPayment: (debtId: number, amount: number, paymentDate: string, note?: string) => Promise<void>;
   deleteDebt: (id: number) => Promise<void>;
   refreshDebts: () => Promise<void>;
@@ -74,6 +80,14 @@ export function useDebts(): UseDebtsReturn {
     [db, selectedSeason, refreshDebts],
   );
 
+  const updateDebt = useCallback(
+    async (id: number, debt: Required<Omit<DebtInput, 'season_code'>>) => {
+      await updateDebtDB(db, id, debt);
+      await refreshDebts();
+    },
+    [db, refreshDebts],
+  );
+
   const addPayment = useCallback(
     async (debtId: number, amount: number, paymentDate: string, note?: string) => {
       await addPaymentDB(db, debtId, amount, paymentDate, note);
@@ -90,15 +104,21 @@ export function useDebts(): UseDebtsReturn {
     [db, refreshDebts],
   );
 
+  const loanInTotals = useMemo(() => sumDebts(loanIn), [loanIn]);
+  const loanOutTotals = useMemo(() => sumDebts(loanOut), [loanOut]);
+
   return {
     debts,
     loanIn,
     loanOut,
     totalLoanIn,
     totalLoanOut,
+    loanInTotals,
+    loanOutTotals,
     overdueCount,
     isLoading,
     addDebt,
+    updateDebt,
     addPayment,
     deleteDebt,
     refreshDebts,

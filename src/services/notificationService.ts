@@ -3,7 +3,7 @@
  * Local scheduled notifications via expo-notifications:
  *  - Reminder jatuh tempo hutang (H-3 & H-0, lalu harian jika overdue)
  *  - Peringatan anggaran terlampaui (harian saat ada kategori >= 80%)
- *  - Pengingat jadwal tani (harian, opsional)
+ *  - Pengingat jadwal tani (opsional): per jadwal kalender tanam, atau harian bila kalender kosong
  *
  * Expo Go (SDK 53+) removed expo-notifications — importing/requiring it at
  * runtime crashes the JS environment. We detect Expo Go via Constants and
@@ -12,10 +12,15 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { type SQLiteDatabase } from 'expo-sqlite';
+import { getDebtBalance, type Debt } from '../database/debtService';
+import type { Planting } from '../database/plantingService';
+import { buildSchedule, type RecordedTask } from '../utils/plantingSchedule';
+import { toLocalDateString } from '../utils/dateUtil';
 import { getSetting, SETTING_KEYS } from '../database/settingsService';
 import {
   computeDebtNotifications,
   computeBudgetWarningBody,
+  computeFarmNotifications,
   REMINDER_HOUR,
   FARM_HOUR,
   type PlannedNotification,
@@ -138,15 +143,17 @@ export async function syncScheduledNotifications(
   await N.cancelAllScheduledNotificationsAsync();
   if (!on) return;
 
-  const debts = await db.getAllAsync<{
-    id: number; counterparty: string; amount: number; due_date: string | null; is_settled: number;
-  }>("SELECT id, counterparty, amount, due_date, is_settled FROM debts WHERE is_settled = 0 AND due_date IS NOT NULL");
+  const openDebts = await db.getAllAsync<Debt>(
+    'SELECT * FROM debts WHERE is_settled = 0 AND due_date IS NOT NULL'
+  );
+  const debts = openDebts.map((d) => ({ ...d, amount: getDebtBalance(d).remaining }));
 
   const budgets = await db.getAllAsync<{ category: string; percentUsed: number }>(`
     SELECT b.category AS category,
            COALESCE((SELECT SUM(e.amount) FROM expenses e WHERE e.season_code = b.season_code AND e.category = b.category), 0)
            / NULLIF(b.amount, 0) * 100 AS percentUsed
     FROM budgets b
+    JOIN seasons s ON s.season_code = b.season_code AND s.is_active = 1
   `);
 
   const budgetBody = computeBudgetWarningBody(budgets);
@@ -160,12 +167,31 @@ export async function syncScheduledNotifications(
   }
 
   if (await farmReminderEnabled(db)) {
-    await scheduleDaily(
-      DAILY_FARM_ID,
-      'Pengingat jadwal tani 🌾',
-      'Jangan lupa cek jadwal kegiatan tani Anda hari ini.',
-      FARM_HOUR
-    );
+    const plantings = await db.getAllAsync<Planting & { plot_name: string | null }>(`
+      SELECT pl.*, p.name AS plot_name FROM plantings pl
+      JOIN seasons s ON s.season_code = pl.season_code AND s.is_active = 1
+      LEFT JOIN plots p ON p.id = pl.plot_id
+    `);
+    if (plantings.length > 0) {
+      const records = await db.getAllAsync<RecordedTask>(
+        'SELECT planting_id, task_key, date FROM farming_activities WHERE planting_id IS NOT NULL'
+      );
+      const today = toLocalDateString();
+      const tasks = plantings.flatMap((p) =>
+        buildSchedule(p, records, today).map((t) => ({
+          ...t,
+          label: p.plot_name ? `${p.variety} · ${p.plot_name}` : p.variety,
+        }))
+      );
+      await schedulePlanned(computeFarmNotifications(tasks, new Date()));
+    } else {
+      await scheduleDaily(
+        DAILY_FARM_ID,
+        'Pengingat jadwal tani 🌾',
+        'Jangan lupa cek jadwal kegiatan tani Anda hari ini.',
+        FARM_HOUR
+      );
+    }
   }
 
   await schedulePlanned(computeDebtNotifications(debts, new Date()));

@@ -1,7 +1,7 @@
 /**
  * Jurnal Kegiatan Tani - catat tanam/pupuk/semprot/panen dengan tanggal
  */
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -16,7 +16,7 @@ import {
   Image,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import {
   SPACING,
@@ -27,67 +27,190 @@ import {
 } from '../../src/constants/theme';
 import { useTheme, useThemedStyles } from '../../src/context/ThemeContext';
 import { useSeason } from '../../src/context/SeasonContext';
+import { useSettings } from '../../src/context/SettingsContext';
 import { useActivities, type ActivityType } from '../../src/hooks/useActivities';
 import { usePlots } from '../../src/hooks/usePlots';
+import { usePlantings } from '../../src/hooks/usePlantings';
 import { useDiaryPhotos } from '../../src/hooks/useDiaryPhotos';
-import { ACTIVITY_TYPES } from '../../src/database/activityService';
+import { ACTIVITY_TYPES, type FarmingActivity } from '../../src/database/activityService';
 import {
   getPlantingDate,
   computeDaysSincePlanting,
   detectFarmingStage,
 } from '../../src/database/diaryService';
+import type { Planting, PlantingInput } from '../../src/database/plantingService';
+import { syncScheduledNotifications } from '../../src/services/notificationService';
+import { PLANT_TASK, type ScheduledTask } from '../../src/utils/plantingSchedule';
+import EditSheet from '../../src/components/EditSheet';
+import PlantingCard from '../../src/components/PlantingCard';
+import PlantingForm from '../../src/components/PlantingForm';
 import PlotPicker from '../../src/components/PlotPicker';
+import DateField from '../../src/components/DateField';
 import PhotoUploader from '../../src/components/PhotoUploader';
 import PhotoTimeline from '../../src/components/PhotoTimeline';
-import { formatDate } from '../../src/utils/dateUtil';
+import { formatDate, toLocalDateString } from '../../src/utils/dateUtil';
 
 export default function JournalScreen() {
   const db = useSQLiteContext();
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
   const { selectedSeason } = useSeason();
-  const { activities, isLoading, addActivity, deleteActivity, refreshActivities } = useActivities();
-  const { plots } = usePlots();
+  const { activities, isLoading, addActivity, updateActivity, deleteActivity, refreshActivities } = useActivities();
+  const { plots, refreshPlots } = usePlots();
+  const { plantings, addPlanting, updatePlanting, setTaskSkipped, deletePlanting, refreshPlantings } = usePlantings();
+  const { notificationsEnabled, farmReminderEnabled } = useSettings();
   const { photos, isLoading: photosLoading, addPhoto, deletePhoto, refreshPhotos } = useDiaryPhotos();
 
-  const [mainTab, setMainTab] = useState<'catat' | 'foto'>('catat');
+  const [mainTab, setMainTab] = useState<'catat' | 'jadwal' | 'foto'>('catat');
   const [filter, setFilter] = useState<ActivityType | null>(null);
   const [title, setTitle] = useState('');
   const [type, setType] = useState<ActivityType>('Tanam');
   const [note, setNote] = useState('');
   const [selectedPlotId, setSelectedPlotId] = useState<number | null>(null);
+  const [date, setDate] = useState(toLocalDateString());
+  const [editingId, setEditingId] = useState<number | null>(null);
+  /** Jadwal kalender tanam yang sedang dicatat lewat form kegiatan */
+  const [recordingTask, setRecordingTask] = useState<{ plantingId: number; key: string } | null>(null);
+  const [plantingSheet, setPlantingSheet] = useState<{ planting?: Planting } | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const [expandedForm, setExpandedForm] = useState(false);
 
   const [pendingUri, setPendingUri] = useState<string | null>(null);
   const [pendingSize, setPendingSize] = useState<number | null>(null);
   const [photoCaption, setPhotoCaption] = useState('');
   const [photoPlotId, setPhotoPlotId] = useState<number | null>(null);
+  const [photoDate, setPhotoDate] = useState(toLocalDateString());
   const [savingPhoto, setSavingPhoto] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
       refreshActivities();
       refreshPhotos();
-    }, [refreshActivities, refreshPhotos])
+      refreshPlots();
+      refreshPlantings();
+    }, [refreshActivities, refreshPhotos, refreshPlots, refreshPlantings])
   );
+
+  /** Hitung ulang pengingat segera, tanpa menunggu app dibuka lagi. */
+  const syncReminders = () => {
+    syncScheduledNotifications(db).catch((error) => console.error('Error syncing notifications:', error));
+  };
 
   const handleSubmit = async () => {
     if (!title.trim()) {
       Alert.alert('Kegiatan wajib diisi ✍️', 'Tuliskan nama kegiatan (mis. Tanam bibit di sawah utara).');
       return;
     }
-    await addActivity({
+    const input = {
       activityType: type,
       title: title.trim(),
-      date: new Date().toISOString().split('T')[0],
+      date,
       plotId: selectedPlotId,
       note: note.trim() || undefined,
-    });
+    };
+    const wasEditing = editingId !== null;
+    try {
+      if (editingId !== null) await updateActivity(editingId, input);
+      else await addActivity({ ...input, task: recordingTask ?? undefined });
+      await refreshPlantings();
+      syncReminders();
+    } catch (error) {
+      console.error('Error saving activity:', error);
+      Alert.alert('Error', 'Gagal menyimpan kegiatan.');
+      return;
+    }
+    const fromSchedule = recordingTask !== null;
+    closeForm();
+    if (fromSchedule) {
+      setMainTab('jadwal');
+      return;
+    }
+    if (!wasEditing) Alert.alert('✅ Tercatat', 'Kegiatan berhasil dicatat di jurnal.');
+  };
+
+  const closeForm = () => {
+    setEditingId(null);
+    setRecordingTask(null);
     setTitle('');
     setNote('');
     setSelectedPlotId(null);
+    setDate(toLocalDateString());
     setExpandedForm(false);
-    Alert.alert('✅ Tercatat', 'Kegiatan berhasil dicatat di jurnal.');
+  };
+
+  const handleRecordTask = (planting: Planting, task: ScheduledTask) => {
+    setEditingId(null);
+    setRecordingTask({ plantingId: planting.id, key: task.key });
+    setType(task.type);
+    setTitle(
+      task.key === PLANT_TASK ? `Tanam ${planting.variety}` : task.type === 'Panen' ? 'Panen' : task.title
+    );
+    setNote('');
+    setSelectedPlotId(planting.plot_id);
+    setDate(toLocalDateString());
+    setExpandedForm(true);
+    setMainTab('catat');
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const handleSavePlanting = async (input: PlantingInput) => {
+    try {
+      if (plantingSheet?.planting) await updatePlanting(plantingSheet.planting, input);
+      else await addPlanting(input);
+      await refreshActivities();
+      setPlantingSheet(null);
+      syncReminders();
+    } catch (error) {
+      console.error('Error saving planting:', error);
+      Alert.alert('Error', 'Gagal menyimpan jadwal tanam.');
+    }
+  };
+
+  const handleSkipTask = async (planting: Planting, task: ScheduledTask, skipped: boolean) => {
+    try {
+      await setTaskSkipped(planting, task.key, skipped);
+      syncReminders();
+    } catch (error) {
+      console.error('Error skipping task:', error);
+      Alert.alert('Error', 'Gagal memperbarui jadwal.');
+    }
+  };
+
+  const handleDeletePlanting = (planting: Planting) => {
+    Alert.alert(
+      'Hapus Jadwal 🗑️',
+      `Hapus jadwal ${planting.variety}? Kegiatan yang sudah dicatat tetap ada di jurnal.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Hapus',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deletePlanting(planting.id);
+              await refreshActivities();
+              if (recordingTask?.plantingId === planting.id) closeForm();
+              syncReminders();
+            } catch (error) {
+              console.error('Error deleting planting:', error);
+              Alert.alert('Error', 'Gagal menghapus jadwal.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleEdit = (a: FarmingActivity) => {
+    setRecordingTask(null);
+    setEditingId(a.id);
+    setType(a.activity_type);
+    setTitle(a.title);
+    setNote(a.note ?? '');
+    setSelectedPlotId(a.plot_id);
+    setDate(a.date);
+    setExpandedForm(true);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
   const handleDelete = (id: number, titleName: string) => {
@@ -101,6 +224,8 @@ export default function JournalScreen() {
           style: 'destructive',
           onPress: async () => {
             await deleteActivity(id);
+            if (editingId === id) closeForm();
+            syncReminders();
           },
         },
       ]
@@ -114,9 +239,12 @@ export default function JournalScreen() {
     }
     setSavingPhoto(true);
     try {
-      const nowIso = new Date().toISOString();
-      const plantingDate = await getPlantingDate(db, selectedSeason);
-      const days = plantingDate ? computeDaysSincePlanting(nowIso, plantingDate) : null;
+      // Foto lama dari galeri: simpan di tengah hari agar tanggalnya tidak bergeser zona waktu
+      const takenAt =
+        photoDate === toLocalDateString() ? new Date() : new Date(`${photoDate}T12:00:00`);
+      const takenAtIso = takenAt.toISOString();
+      const plantingDate = await getPlantingDate(db, selectedSeason, photoPlotId, photoDate);
+      const days = plantingDate ? computeDaysSincePlanting(takenAtIso, plantingDate) : null;
       await addPhoto({
         imageUri: pendingUri,
         caption: photoCaption.trim() || undefined,
@@ -124,12 +252,13 @@ export default function JournalScreen() {
         farmingStage: detectFarmingStage(days),
         daysSincePlanting: days,
         fileSize: pendingSize,
-        takenAt: nowIso,
+        takenAt: takenAtIso,
       });
       setPendingUri(null);
       setPendingSize(null);
       setPhotoCaption('');
       setPhotoPlotId(null);
+      setPhotoDate(toLocalDateString());
       Alert.alert('✅ Tersimpan', 'Foto progress tanaman tersimpan di diary.');
     } catch (error) {
       console.error('Error saving diary photo:', error);
@@ -150,7 +279,9 @@ export default function JournalScreen() {
     ? activities.filter((a) => a.activity_type === filter)
     : activities;
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = toLocalDateString();
+  // Catatan Tanam terbaru yang belum punya jadwal jadi tanggal awal di form
+  const unscheduledPlanting = activities.find((a) => a.activity_type === 'Tanam' && a.planting_id === null);
 
   return (
     <KeyboardAvoidingView
@@ -171,6 +302,7 @@ export default function JournalScreen() {
       </LinearGradient>
 
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -184,6 +316,15 @@ export default function JournalScreen() {
           >
             <Text style={[styles.mainTabText, mainTab === 'catat' && { color: colors.primaryDark }]}>
               📝 Kegiatan
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.mainTab, mainTab === 'jadwal' && styles.mainTabActive]}
+            onPress={() => setMainTab('jadwal')}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.mainTabText, mainTab === 'jadwal' && { color: colors.primaryDark }]}>
+              🌱 Jadwal
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -232,16 +373,18 @@ export default function JournalScreen() {
         {/* Add form toggle */}
         <TouchableOpacity
           style={styles.addCard}
-          onPress={() => setExpandedForm(!expandedForm)}
+          onPress={() => (expandedForm ? closeForm() : setExpandedForm(true))}
           activeOpacity={0.7}
         >
           <Text style={styles.addCardText}>
-            {expandedForm ? '✕ Tutup Form' : '+ Catat Kegiatan Baru'}
+            {editingId !== null ? '✕ Batal Edit' : recordingTask ? '✕ Batal Catat Jadwal' : expandedForm ? '✕ Tutup Form' : '+ Catat Kegiatan Baru'}
           </Text>
         </TouchableOpacity>
 
         {expandedForm && (
           <View style={styles.formCard}>
+            <DateField label="Tanggal" value={date} onChange={setDate} />
+
             <Text style={styles.formLabel}>Jenis Kegiatan</Text>
             <View style={styles.typeRow}>
               {ACTIVITY_TYPES.map((t) => (
@@ -294,7 +437,7 @@ export default function JournalScreen() {
               onPress={handleSubmit}
               activeOpacity={0.8}
             >
-              <Text style={styles.submitButtonText}>💾 Simpan Kegiatan</Text>
+              <Text style={styles.submitButtonText}>{editingId !== null ? '💾 Simpan Perubahan' : '💾 Simpan Kegiatan'}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -329,12 +472,26 @@ export default function JournalScreen() {
                       {a.activity_type}
                     </Text>
                   </View>
-                  <TouchableOpacity
-                    onPress={() => handleDelete(a.id, a.title)}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={styles.deleteText}>🗑️</Text>
-                  </TouchableOpacity>
+                  <View style={styles.activityActions}>
+                    <TouchableOpacity
+                      onPress={() => handleEdit(a)}
+                      activeOpacity={0.7}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Edit ${a.title}`}
+                    >
+                      <Text style={styles.deleteText}>✏️</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => handleDelete(a.id, a.title)}
+                      activeOpacity={0.7}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Hapus ${a.title}`}
+                    >
+                      <Text style={styles.deleteText}>🗑️</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
                 <Text style={styles.activityTitle}>{a.title}</Text>
                 <View style={styles.activityMeta}>
@@ -349,13 +506,60 @@ export default function JournalScreen() {
           })
         )}
         </>
+        ) : mainTab === 'jadwal' ? (
+        <>
+        <TouchableOpacity style={styles.addCard} onPress={() => setPlantingSheet({})} activeOpacity={0.7}>
+          <Text style={styles.addCardText}>+ Buat Jadwal Tanam</Text>
+        </TouchableOpacity>
+
+        {plantings.length > 0 && !(notificationsEnabled && farmReminderEnabled) && (
+          <TouchableOpacity
+            style={styles.reminderNotice}
+            onPress={() => router.push('/settings')}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+          >
+            <Text style={styles.reminderNoticeText}>
+              🔕 Pengingat jadwal belum aktif. Nyalakan Pengingat Otomatis dan Pengingat Jadwal Tani di Pengaturan ›
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {plantings.length === 0 ? (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyText}>Belum ada jadwal tanam.</Text>
+            <Text style={styles.emptySubText}>
+              Isi tanggal tanam dan varietas, lalu jadwal pupuk, penyiangan, cek hama, dan perkiraan panen muncul otomatis.
+            </Text>
+          </View>
+        ) : (
+          <>
+            {plantings.map((p) => (
+              <PlantingCard
+                key={p.id}
+                planting={p}
+                plotName={plots.find((plot) => plot.id === p.plot_id)?.name}
+                records={activities}
+                today={today}
+                onRecord={(task) => handleRecordTask(p, task)}
+                onSkip={(task, skipped) => handleSkipTask(p, task, skipped)}
+                onEdit={() => setPlantingSheet({ planting: p })}
+                onDelete={() => handleDeletePlanting(p)}
+              />
+            ))}
+            <Text style={styles.photoHint}>
+              Jadwal ini perkiraan umum dari panduan padi sawah. Sesuaikan dengan kondisi tanaman dan saran penyuluh setempat.
+            </Text>
+          </>
+        )}
+        </>
         ) : (
         <>
         {/* Photo Diary */}
         <View style={styles.formCard}>
           <Text style={styles.formLabel}>Dokumentasi Foto</Text>
           <Text style={styles.photoHint}>
-            Foto progress tanaman dari tanam sampai panen. Fase terdeteksi otomatis dari tanggal Tanam di jurnal.
+            Foto progress tanaman dari tanam sampai panen. Fase terdeteksi otomatis dari tanggal tanam di jadwal atau jurnal.
           </Text>
           <PhotoUploader
             onPhotoSelected={(uri, size) => {
@@ -375,6 +579,7 @@ export default function JournalScreen() {
                 multiline
                 maxLength={200}
               />
+              <DateField label="Tanggal Foto" value={photoDate} onChange={setPhotoDate} />
               <PlotPicker plots={plots} selectedPlotId={photoPlotId} onChange={setPhotoPlotId} />
               <View style={styles.photoActionRow}>
                 <TouchableOpacity
@@ -421,6 +626,24 @@ export default function JournalScreen() {
         )}
         <View style={{ height: SPACING.xl }} />
       </ScrollView>
+
+      <EditSheet
+        visible={plantingSheet !== null}
+        title={plantingSheet?.planting ? '✏️ Edit Jadwal Tanam' : '🌱 Jadwal Tanam Baru'}
+        onClose={() => setPlantingSheet(null)}
+      >
+        {plantingSheet && (
+          <PlantingForm
+            plots={plots}
+            initial={plantingSheet.planting}
+            defaultDate={unscheduledPlanting?.date}
+            planted={activities.some(
+              (a) => a.planting_id === plantingSheet.planting?.id && a.task_key === PLANT_TASK
+            )}
+            onSubmit={handleSavePlanting}
+          />
+        )}
+      </EditSheet>
     </KeyboardAvoidingView>
   );
 }
@@ -594,6 +817,10 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../../src/constants/
       marginBottom: SPACING.sm,
       ...SHADOW.md,
     },
+    activityActions: {
+      flexDirection: 'row',
+      gap: SPACING.md,
+    },
     activityHeader: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -660,6 +887,17 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../../src/constants/
       fontSize: fs.sm,
       fontWeight: FONT_WEIGHT.semibold,
       color: colors.textSecondary,
+    },
+    reminderNotice: {
+      padding: SPACING.md,
+      borderRadius: BORDER_RADIUS.md,
+      backgroundColor: colors.warningLight,
+      marginBottom: SPACING.md,
+    },
+    reminderNoticeText: {
+      fontSize: fs.sm,
+      color: colors.text,
+      lineHeight: 20,
     },
     photoHint: {
       fontSize: fs.xs,

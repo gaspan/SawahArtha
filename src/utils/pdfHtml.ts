@@ -120,7 +120,7 @@ export function buildReportHtml(data: PdfReportData): string {
   ]);
 
   const debtRows = data.debts.map((d) => [
-    d.type === 'loan_in' ? 'Piutang' : 'Hutang',
+    d.type === 'loan_in' ? 'Hutang' : 'Piutang',
     esc(d.counterparty),
     rupiah(d.amount),
     rupiah(d.paidAmount),

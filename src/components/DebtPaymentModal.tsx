@@ -9,6 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Modal,
+  ScrollView,
 } from 'react-native';
 import {
   SPACING,
@@ -19,7 +20,9 @@ import {
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { formatCurrencyInput, formatIDR } from '../utils/currency';
-import type { Debt } from '../database/debtService';
+import { getDebtBalance, type Debt } from '../database/debtService';
+import { toLocalDateString, isValidDateString } from '../utils/dateUtil';
+import DateField from './DateField';
 
 interface Props {
   visible: boolean;
@@ -38,13 +41,16 @@ export default function DebtPaymentModal({ visible, debt, onSave, onClose }: Pro
   const [note, setNote] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  const maxAmount = debt ? debt.amount - debt.paid_amount : 0;
+  const isDateValid = isValidDateString(paymentDate);
+  // Bunga dihitung sampai tanggal pembayaran, bukan tanggal pencatatan.
+  const balance = debt ? getDebtBalance(debt, isDateValid ? paymentDate : undefined) : null;
+  const maxAmount = balance?.remaining ?? 0;
 
   useEffect(() => {
     if (visible && debt) {
       setAmountDisplay('');
       setAmountValue(0);
-      setPaymentDate(new Date().toISOString().split('T')[0]);
+      setPaymentDate(toLocalDateString());
       setNote('');
     }
   }, [visible, debt]);
@@ -55,7 +61,7 @@ export default function DebtPaymentModal({ visible, debt, onSave, onClose }: Pro
     setAmountValue(value);
   }, []);
 
-  const isValid = amountValue > 0 && amountValue <= maxAmount && paymentDate.length > 0;
+  const isValid = amountValue > 0 && amountValue <= maxAmount && isDateValid;
 
   const handleSave = useCallback(async () => {
     if (!debt || !isValid) return;
@@ -70,7 +76,7 @@ export default function DebtPaymentModal({ visible, debt, onSave, onClose }: Pro
     }
   }, [debt, isValid, amountValue, paymentDate, note, onSave, onClose]);
 
-  if (!debt) return null;
+  if (!debt || !balance) return null;
 
   return (
     <Modal
@@ -96,9 +102,10 @@ export default function DebtPaymentModal({ visible, debt, onSave, onClose }: Pro
           </Text>
           <Text style={styles.subtitle}>{debt.counterparty}</Text>
 
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={styles.infoRow}>
-            <Text style={styles.infoLabel}>Total</Text>
-            <Text style={styles.infoValue}>{formatIDR(debt.amount)}</Text>
+            <Text style={styles.infoLabel}>{balance.interest > 0 ? 'Total (pokok + bunga)' : 'Total'}</Text>
+            <Text style={styles.infoValue}>{formatIDR(balance.totalOwed)}</Text>
           </View>
           <View style={styles.infoRow}>
             <Text style={styles.infoLabel}>Sudah Dibayar</Text>
@@ -133,17 +140,7 @@ export default function DebtPaymentModal({ visible, debt, onSave, onClose }: Pro
             )}
           </View>
 
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Tanggal Pembayaran</Text>
-            <TextInput
-              style={styles.input}
-              value={paymentDate}
-              onChangeText={setPaymentDate}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.textLight}
-              maxLength={10}
-            />
-          </View>
+          <DateField label="Tanggal Pembayaran" value={paymentDate} onChange={setPaymentDate} />
 
           <View style={styles.fieldGroup}>
             <View style={styles.labelRow}>
@@ -162,6 +159,8 @@ export default function DebtPaymentModal({ visible, debt, onSave, onClose }: Pro
               textAlignVertical="top"
             />
           </View>
+
+          </ScrollView>
 
           <View style={styles.buttonRow}>
             <TouchableOpacity
@@ -207,6 +206,7 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
   card: {
     width: '90%',
     maxWidth: 380,
+    maxHeight: '90%',
     backgroundColor: colors.surface,
     borderRadius: BORDER_RADIUS.xl,
     padding: SPACING.lg,

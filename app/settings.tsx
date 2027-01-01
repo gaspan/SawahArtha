@@ -42,7 +42,9 @@ import {
   writeBackupFile,
   restoreFromBackup,
 } from '../src/utils/jsonBackup';
-import { parseBackupPayload, backupFileName } from '../src/utils/backupCore';
+import { parseBackupPayload, type BackupPayload } from '../src/utils/backupCore';
+import { getAllSettings } from '../src/database/settingsService';
+import { getActiveSeason } from '../src/database/seasonService';
 import { resetBudgetsToDefault } from '../src/database/budgetService';
 import { sharePdfReport } from '../src/services/pdfService';
 import {
@@ -145,8 +147,9 @@ export default function SettingsScreen() {
     setRendemenRatioSetting,
     appsScriptUrl,
     setAppsScriptUrl,
+    reloadSettings,
   } = useSettings();
-  const { selectedSeason, seasons } = useSeason();
+  const { selectedSeason, seasons, switchSeason } = useSeason();
   const { refreshBudgets } = useBudget();
 
   const [busy, setBusy] = useState('');
@@ -227,10 +230,28 @@ export default function SettingsScreen() {
 
   const handleBackupJSON = () =>
     run('backup', async () => {
-      const filePath = await writeBackupFile(db);
+      const { filePath, skippedPhotos } = await writeBackupFile(db);
       await setLastBackupAt(new Date().toISOString());
-      Alert.alert('Backup Berhasil ✅', `Backup JSON penuh disimpan di:\n${filePath}`);
+      const photoNote = skippedPhotos > 0
+        ? `\n\n⚠️ ${skippedPhotos} foto tidak ikut (batas ukuran tercapai atau berkasnya hilang).`
+        : '';
+      Alert.alert('Backup Berhasil ✅', `Backup JSON penuh disimpan di:\n${filePath}${photoNote}`);
     });
+
+  const restoreAndReload = async (payload: BackupPayload) => {
+    const { total, skippedPhotos } = await restoreFromBackup(db, payload);
+    await reloadSettings();
+    const saved = await getAllSettings(db);
+    if (saved.theme) await setTheme(saved.theme as ThemeMode);
+    if (saved.font_scale) await setFontScale(saved.font_scale as FontScaleLevel);
+    const active = await getActiveSeason(db);
+    if (active) await switchSeason(active.season_code);
+    await refreshBudgets();
+    const photoNote = skippedPhotos > 0
+      ? `\n\n⚠️ ${skippedPhotos} foto tidak ada di backup ini, jadi tidak dipulihkan.`
+      : '';
+    Alert.alert('Restore Berhasil ✅', `Berhasil memulihkan ${total} catatan.${photoNote}`);
+  };
 
   const handleRestoreJSON = () =>
     run('restore', async () => {
@@ -258,12 +279,7 @@ export default function SettingsScreen() {
           {
             text: 'Restore',
             onPress: () =>
-              run('restore', async () => {
-                const counts = await restoreFromBackup(db, payload);
-                await refreshBudgets();
-                const total = Object.values(counts).reduce((a, b) => a + b, 0);
-                Alert.alert('Restore Berhasil ✅', `Berhasil memulihkan ${total} catatan.`);
-              }),
+              run('restore', () => restoreAndReload(payload)),
           },
         ]
       );
@@ -279,7 +295,7 @@ export default function SettingsScreen() {
       const payload = await buildBackupData(db);
       await uploadBackupToAppsScript(appsScriptUrl, JSON.stringify(payload));
       await setLastBackupAt(new Date().toISOString());
-      Alert.alert('Backup Cloud ✅', 'Backup berhasil diunggah ke Google Apps Script.');
+      Alert.alert('Backup Cloud ✅', 'Backup berhasil diunggah ke Google Apps Script.\nIsi foto tidak ikut — gunakan Backup JSON Penuh untuk menyimpan foto.');
     });
 
   const handleAppsScriptRestore = () =>
@@ -304,12 +320,7 @@ export default function SettingsScreen() {
           {
             text: 'Restore',
             onPress: () =>
-              run('cloud', async () => {
-                const counts = await restoreFromBackup(db, payload);
-                await refreshBudgets();
-                const total = Object.values(counts).reduce((a, b) => a + b, 0);
-                Alert.alert('Restore Berhasil ✅', `Berhasil memulihkan ${total} catatan dari Cloud.`);
-              }),
+              run('cloud', () => restoreAndReload(payload)),
           },
         ]
       );
@@ -525,7 +536,7 @@ export default function SettingsScreen() {
           </Row>
           <Row
             title="Pengingat Jadwal Tani"
-            subtitle="Harian pukul 07:00 — cek jadwal kegiatan"
+            subtitle="Pukul 07:00 sesuai kalender tanam (perlu Pengingat Otomatis)"
           >
             <Switch
               value={farmReminderEnabled}

@@ -26,6 +26,8 @@ import {
   getNisabGKG,
   setRendemenRatio,
   getRendemenRatio,
+  resolveRefPrice,
+  resolveValuationPrice,
 } from './zakat';
 
 const EPSILON = 1e-4;
@@ -376,5 +378,20 @@ describe('isRecordEstimatedGKG', () => {
       isRecordEstimatedGKG({ gkg_weight: 420, net_gkp: 500, grain_unit: GRAIN_GKP }),
       false,
     );
+  });
+});
+
+describe('harga penilaian', () => {
+  it('harga referensi 0 memakai rata-rata harga jual', () => {
+    assert.equal(resolveRefPrice(0, 6543.21), 6543);
+    assert.equal(resolveRefPrice(null, 6500), 6500);
+    assert.equal(resolveRefPrice(7000, 6500), 7000);
+    assert.equal(resolveRefPrice(0, 0), 0);
+  });
+
+  it('zakat memakai harga referensi sebelum ada penjualan', () => {
+    assert.equal(resolveValuationPrice(0, 7000), 7000);
+    assert.equal(resolveValuationPrice(6500, 7000), 6500);
+    assert.equal(getZakatSummary(1000, resolveValuationPrice(0, 7000)).zakatRp, 350000);
   });
 });

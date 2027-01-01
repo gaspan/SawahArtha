@@ -1,9 +1,8 @@
-import React, { useState, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
-  TextInput,
   StyleSheet,
   Alert,
 } from 'react-native';
@@ -15,24 +14,19 @@ import {
   type ThemeColors,
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
-import { formatIDR, formatCurrencyInput } from '../utils/currency';
+import { formatIDR } from '../utils/currency';
 import type { Sale } from '../database/salesService';
 
 interface Props {
   sales: Sale[];
-  onUpdate: (id: number, gkgSold: number, pricePerKg: number) => Promise<void>;
+  onEdit: (sale: Sale) => void;
   onDelete: (id: number) => void;
   onMarkPaid?: (id: number) => void;
 }
 
-export default function SalesList({ sales, onUpdate, onDelete, onMarkPaid }: Props) {
+export default function SalesList({ sales, onEdit, onDelete, onMarkPaid }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editKg, setEditKg] = useState('');
-  const [editPriceDisplay, setEditPriceDisplay] = useState('');
-  const [editPriceValue, setEditPriceValue] = useState(0);
 
   const formatDate = (dateStr: string): string => {
     try {
@@ -45,34 +39,6 @@ export default function SalesList({ sales, onUpdate, onDelete, onMarkPaid }: Pro
       return dateStr;
     }
   };
-
-  const handleEditStart = useCallback((sale: Sale) => {
-    setEditingId(sale.id);
-    setEditKg(sale.gkg_sold.toString());
-    const { display } = formatCurrencyInput(sale.price_per_kg.toString());
-    setEditPriceDisplay(display);
-    setEditPriceValue(sale.price_per_kg);
-  }, []);
-
-  const handlePriceChange = useCallback((text: string) => {
-    const { display, value } = formatCurrencyInput(text);
-    setEditPriceDisplay(display);
-    setEditPriceValue(value);
-  }, []);
-
-  const handleSave = useCallback(
-    (id: number) => {
-      const gkg = parseFloat(editKg) || 0;
-      if (gkg <= 0 || editPriceValue <= 0) return;
-      onUpdate(id, gkg, editPriceValue);
-      setEditingId(null);
-    },
-    [editKg, editPriceValue, onUpdate],
-  );
-
-  const handleCancel = useCallback(() => {
-    setEditingId(null);
-  }, []);
 
   const handleDelete = useCallback(
     (id: number) => {
@@ -97,7 +63,6 @@ export default function SalesList({ sales, onUpdate, onDelete, onMarkPaid }: Pro
   return (
     <View style={styles.listContent}>
       {sales.map((sale, index) => {
-        const isEditing = editingId === sale.id;
         return (
           <React.Fragment key={sale.id.toString()}>
             {index > 0 && <View style={styles.separator} />}
@@ -132,39 +97,6 @@ export default function SalesList({ sales, onUpdate, onDelete, onMarkPaid }: Pro
                 </TouchableOpacity>
               </View>
 
-              {isEditing ? (
-                <View style={styles.editContainer}>
-                  <View style={styles.editRow}>
-                    <TextInput
-                      style={styles.editKgInput}
-                      value={editKg}
-                      onChangeText={setEditKg}
-                      keyboardType="decimal-pad"
-                      placeholder="kg"
-                      maxLength={10}
-                    />
-                    <Text style={styles.editKgLabel}>kg ×</Text>
-                    <Text style={styles.editRpLabel}>Rp</Text>
-                    <TextInput
-                      style={styles.editPriceInput}
-                      value={editPriceDisplay}
-                      onChangeText={handlePriceChange}
-                      keyboardType="numeric"
-                      placeholder="0"
-                      maxLength={12}
-                    />
-                  </View>
-                  <View style={styles.editActions}>
-                    <TouchableOpacity style={styles.saveBtn} onPress={() => handleSave(sale.id)}>
-                      <Text style={styles.saveBtnText}>Simpan</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel}>
-                      <Text style={styles.cancelBtnText}>Batal</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ) : (
-                <>
                   <View style={styles.infoRow}>
                     <View style={styles.infoBox}>
                       <Text style={styles.infoLabel}>Jumlah</Text>
@@ -196,14 +128,12 @@ export default function SalesList({ sales, onUpdate, onDelete, onMarkPaid }: Pro
                   <View style={styles.cardBottom}>
                     <TouchableOpacity
                       style={styles.editBtn}
-                      onPress={() => handleEditStart(sale)}
+                      onPress={() => onEdit(sale)}
                       activeOpacity={0.7}
                     >
                       <Text style={styles.editBtnText}>✏️ Edit</Text>
                     </TouchableOpacity>
                   </View>
-                </>
-              )}
             </View>
           </React.Fragment>
         );
@@ -340,83 +270,6 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     fontSize: fs.xs,
     fontWeight: FONT_WEIGHT.semibold,
     color: colors.amberDark,
-  },
-  editContainer: {
-    backgroundColor: colors.background,
-    borderRadius: BORDER_RADIUS.md,
-    padding: SPACING.sm,
-    borderWidth: 1,
-    borderColor: colors.secondary,
-  },
-  editRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-    marginBottom: SPACING.sm,
-  },
-  editKgInput: {
-    flex: 1,
-    height: 40,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: BORDER_RADIUS.sm,
-    paddingHorizontal: SPACING.sm,
-    fontSize: fs.sm,
-    fontWeight: FONT_WEIGHT.semibold,
-    color: colors.text,
-    backgroundColor: colors.surface,
-    textAlign: 'center',
-  },
-  editKgLabel: {
-    fontSize: fs.xs,
-    color: colors.textLight,
-  },
-  editRpLabel: {
-    fontSize: fs.xs,
-    color: colors.textLight,
-  },
-  editPriceInput: {
-    flex: 1,
-    height: 40,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: BORDER_RADIUS.sm,
-    paddingHorizontal: SPACING.sm,
-    fontSize: fs.sm,
-    fontWeight: FONT_WEIGHT.semibold,
-    color: colors.text,
-    backgroundColor: colors.surface,
-    textAlign: 'center',
-  },
-  editActions: {
-    flexDirection: 'row',
-    gap: SPACING.sm,
-  },
-  saveBtn: {
-    flex: 1,
-    backgroundColor: colors.primary,
-    paddingVertical: SPACING.xs + 2,
-    borderRadius: BORDER_RADIUS.sm,
-    alignItems: 'center',
-  },
-  saveBtnText: {
-    fontSize: fs.xs,
-    fontWeight: FONT_WEIGHT.bold,
-    color: colors.textInverse,
-  },
-  cancelBtn: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    paddingVertical: SPACING.xs + 2,
-    borderRadius: BORDER_RADIUS.sm,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  cancelBtnText: {
-    fontSize: fs.xs,
-    fontWeight: FONT_WEIGHT.medium,
-    color: colors.textSecondary,
   },
   unpaidBadge: {
     flexDirection: 'row',

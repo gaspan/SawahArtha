@@ -23,7 +23,7 @@ import { useExpenses } from '../../src/hooks/useExpenses';
 import { useIncome } from '../../src/hooks/useIncome';
 import { useSales } from '../../src/hooks/useSales';
 import { useSeasonMetrics } from '../../src/hooks/useSeasonMetrics';
-import { getZakatSummary } from '../../src/utils/zakat';
+import { getZakatSummary, calculateZakatRupiah, resolveRefPrice, resolveValuationPrice } from '../../src/utils/zakat';
 import { SPACING, BORDER_RADIUS, FONT_WEIGHT, SHADOW, type ThemeColors } from '../../src/constants/theme';
 import { formatIDR } from '../../src/utils/currency';
 import { useTheme, useThemedStyles } from '../../src/context/ThemeContext';
@@ -89,7 +89,7 @@ export default function DashboardScreen() {
     deleteBudget,
     refreshBudgets,
   } = useBudget();
-  const { totalLoanIn, totalLoanOut, refreshDebts } = useDebts();
+  const { loanInTotals, loanOutTotals, refreshDebts } = useDebts();
   const isDataLoading = expensesLoading || incomeLoading || salesLoading;
 
   const [showNewSeasonModal, setShowNewSeasonModal] = useState(false);
@@ -99,11 +99,14 @@ export default function DashboardScreen() {
 
   const currentSeasonObj = seasons.find((s) => s.season_code === selectedSeason);
   const landSizeM2 = currentSeasonObj?.land_size_m2 ?? 1400;
-  const refPrice = currentSeasonObj?.ref_price_per_kg ?? avgPricePerKg;
+  const refPrice = resolveRefPrice(currentSeasonObj?.ref_price_per_kg, avgPricePerKg);
+  const valuationPrice = resolveValuationPrice(avgPricePerKg, refPrice);
   const unsoldGKG = Math.max(0, totalGKG - totalGKGSold);
-  const totalRevenueEstimate = totalRevenue + (unsoldGKG * (refPrice || 0));
-  const zakatSummary = getZakatSummary(totalGKG, avgPricePerKg);
-  const gacongValueRp = totalGacongWeight * avgPricePerKg;
+  const totalRevenueEstimate = totalRevenue + (unsoldGKG * refPrice);
+  const zakatSummary = getZakatSummary(totalGKG, valuationPrice);
+  // Kas riil hanya menghitung zakat dari harga jual nyata, bukan taksiran sebelum ada penjualan.
+  const cashZakatRp = calculateZakatRupiah(zakatSummary.zakatKg, avgPricePerKg);
+  const gacongValueRp = totalGacongWeight * valuationPrice;
 
   const totalRevenuePaid = totalRevenue - unpaidRevenue;
   const totalExpensesPaid = totalExpenses - unpaidAmount;
@@ -282,7 +285,7 @@ export default function DashboardScreen() {
               totalExpenses={totalExpenses}
               totalRevenue={totalRevenueEstimate}
               totalGKG={totalGKG}
-              avgOrRefPrice={refPrice || avgPricePerKg}
+              avgOrRefPrice={refPrice}
             />
 
             {/* Zona Anggaran */}
@@ -310,9 +313,13 @@ export default function DashboardScreen() {
               totalRevenueUnpaid={unpaidRevenue}
               totalExpensesPaid={totalExpensesPaid}
               totalExpensesUnpaid={unpaidAmount}
-              loanIn={totalLoanIn}
-              loanOut={totalLoanOut}
-              zakatRp={zakatSummary.zakatRp}
+              loanIn={loanInTotals.principal}
+              loanInPaid={loanInTotals.paid}
+              loanInRemaining={loanInTotals.remaining}
+              loanOut={loanOutTotals.principal}
+              loanOutPaid={loanOutTotals.paid}
+              loanOutRemaining={loanOutTotals.remaining}
+              zakatRp={cashZakatRp}
             />
 
             {/* Petak Lahan (multi-lahan) */}
@@ -339,7 +346,7 @@ export default function DashboardScreen() {
               <>
                 <UnsoldGrainCard
                   unsoldKgGKG={unsoldGKG}
-                  refPricePerKg={refPrice || 0}
+                  refPricePerKg={refPrice}
                   onUpdateRefPrice={handleUpdateRefPrice}
                   totalExpenses={totalExpenses}
                   totalRevenueSold={totalRevenue}

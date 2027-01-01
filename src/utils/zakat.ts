@@ -218,6 +218,20 @@ export function calculateZakatRupiah(zakatKg: number, pricePerKg: number): numbe
 }
 
 /**
+ * Harga untuk menaksir gabah yang belum terjual: harga referensi musim, atau
+ * rata-rata harga jual bila referensi belum diisi (0). Dibulatkan ke rupiah.
+ */
+export function resolveRefPrice(refPrice: number | null | undefined, avgPrice: number): number {
+  if (refPrice && refPrice > 0) return refPrice;
+  return avgPrice > 0 ? Math.round(avgPrice) : 0;
+}
+
+/** Harga untuk menilai zakat & gacong: harga jual nyata, atau harga referensi bila belum ada penjualan. */
+export function resolveValuationPrice(avgPrice: number, refPrice: number | null | undefined): number {
+  return avgPrice > 0 ? avgPrice : resolveRefPrice(refPrice, avgPrice);
+}
+
+/**
  * Get comprehensive zakat calculation result
  */
 export function getZakatSummary(totalGKG: number, avgPricePerKg: number) {

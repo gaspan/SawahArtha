@@ -3,6 +3,7 @@
  * All queries filter by season_code for data isolation
  */
 import { type SQLiteDatabase } from 'expo-sqlite';
+import { toLocalDateString } from '../utils/dateUtil';
 
 export interface Expense {
   id: number;
@@ -25,12 +26,22 @@ export interface ExpenseInput {
   amount: number;
   category: string;
   season_code: string;
+  /** YYYY-MM-DD; default hari ini */
+  date?: string;
   is_paid?: number;
   vendor_name?: string;
   plot_id?: number | null;
   receipt_image_uri?: string | null;
   receipt_raw_text?: string | null;
 }
+
+/** Edit selalu mengirim semua kolom yang bisa diubah, supaya tidak ada yang terhapus diam-diam. */
+export type ExpenseUpdate = Required<
+  Pick<
+    ExpenseInput,
+    'title' | 'description' | 'amount' | 'category' | 'vendor_name' | 'is_paid' | 'plot_id' | 'date'
+  >
+>;
 
 export interface CategoryTotal {
   category: string;
@@ -98,7 +109,7 @@ export async function addExpense(
       expense.amount,
       expense.category,
       expense.season_code,
-      new Date().toISOString().split('T')[0],
+      expense.date ?? toLocalDateString(),
       expense.is_paid ?? 1,
       expense.vendor_name || null,
       expense.plot_id ?? null,
@@ -115,25 +126,44 @@ export async function addExpense(
   return expenseId;
 }
 
+/** Hapus pengeluaran beserta catatan notanya; mengembalikan URI foto yang harus dihapus. */
 export async function deleteExpense(
   db: SQLiteDatabase,
   id: number
-): Promise<void> {
-  await db.runAsync('DELETE FROM expenses WHERE id = ?', [id]);
+): Promise<string[]> {
+  const receipts = await db.getAllAsync<{ image_uri: string }>(
+    'SELECT image_uri FROM receipt_images WHERE expense_id = ?',
+    [id]
+  );
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM receipt_images WHERE expense_id = ?', [id]);
+    await db.runAsync('DELETE FROM expenses WHERE id = ?', [id]);
+  });
+  return receipts.map((r) => r.image_uri);
 }
 
 export async function updateExpense(
   db: SQLiteDatabase,
   id: number,
-  expense: Omit<ExpenseInput, 'season_code'>
+  expense: ExpenseUpdate
 ): Promise<void> {
   await db.runAsync(
-    'UPDATE expenses SET title = ?, description = ?, amount = ?, category = ? WHERE id = ?',
+    `UPDATE expenses SET
+      title = ?, description = ?, amount = ?, category = ?, vendor_name = ?, plot_id = ?, date = ?,
+      payment_date = CASE WHEN ? = 0 THEN NULL WHEN is_paid = 0 THEN ? ELSE payment_date END,
+      is_paid = ?
+    WHERE id = ?`,
     [
       expense.title,
       expense.description || '',
       expense.amount,
       expense.category,
+      expense.vendor_name || null,
+      expense.plot_id ?? null,
+      expense.date,
+      expense.is_paid,
+      toLocalDateString(),
+      expense.is_paid,
       id,
     ]
   );

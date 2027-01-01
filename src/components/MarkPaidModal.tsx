@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
   KeyboardAvoidingView,
@@ -17,6 +16,8 @@ import {
   type ThemeColors,
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
+import { toLocalDateString } from '../utils/dateUtil';
+import DateField from './DateField';
 
 interface Props {
   visible: boolean;
@@ -39,7 +40,7 @@ export default function MarkPaidModal({
 
   useEffect(() => {
     if (visible) {
-      setPaymentDate(new Date().toISOString().split('T')[0]);
+      setPaymentDate(toLocalDateString());
     }
   }, [visible]);
 
@@ -78,18 +79,7 @@ export default function MarkPaidModal({
           <Text style={styles.title}>Tandai Lunas</Text>
           <Text style={styles.subtitle}>Catat tanggal pelunasan piutang</Text>
 
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Tanggal Pembayaran</Text>
-            <TextInput
-              style={styles.input}
-              value={paymentDate}
-              onChangeText={setPaymentDate}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={colors.textLight}
-              autoFocus
-              maxLength={10}
-            />
-          </View>
+          <DateField label="Tanggal Pembayaran" value={paymentDate} onChange={setPaymentDate} />
 
           <View style={styles.buttonRow}>
             <TouchableOpacity

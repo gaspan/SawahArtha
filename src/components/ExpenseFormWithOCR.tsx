@@ -22,6 +22,8 @@ import { formatCurrencyInput } from '../utils/currency';
 import { usePlots } from '../hooks/usePlots';
 import { useReceiptScan } from '../hooks/useReceiptScan';
 import PlotPicker from './PlotPicker';
+import DateField from './DateField';
+import { toLocalDateString } from '../utils/dateUtil';
 
 interface ExpenseFormProps {
   onSubmit: (data: {
@@ -34,6 +36,7 @@ interface ExpenseFormProps {
     plot_id?: number | null;
     receipt_image_uri?: string | null;
     receipt_raw_text?: string | null;
+    date: string;
   }) => void;
 }
 
@@ -51,6 +54,7 @@ export default function ExpenseFormWithOCR({ onSubmit }: ExpenseFormProps) {
   const [vendorName, setVendorName] = useState('');
   const [isPaid, setIsPaid] = useState(true);
   const [selectedPlotId, setSelectedPlotId] = useState<number | null>(null);
+  const [date, setDate] = useState(toLocalDateString());
   const [receiptImageUri, setReceiptImageUri] = useState<string | null>(null);
   const [receiptRawText, setReceiptRawText] = useState<string | null>(null);
 
@@ -81,6 +85,9 @@ export default function ExpenseFormWithOCR({ onSubmit }: ExpenseFormProps) {
               if (result.merchantName && !title) {
                 setTitle(`Belanja di ${result.merchantName}`);
               }
+              // Tanggal struk dipakai bila masuk akal (bukan di masa depan akibat salah baca)
+              const receiptDate = result.date ? toLocalDateString(result.date) : null;
+              if (receiptDate && receiptDate <= toLocalDateString()) setDate(receiptDate);
               setReceiptImageUri(result.imageUri);
               setReceiptRawText(result.rawText);
 
@@ -105,6 +112,9 @@ export default function ExpenseFormWithOCR({ onSubmit }: ExpenseFormProps) {
               if (result.merchantName && !title) {
                 setTitle(`Belanja di ${result.merchantName}`);
               }
+              // Tanggal struk dipakai bila masuk akal (bukan di masa depan akibat salah baca)
+              const receiptDate = result.date ? toLocalDateString(result.date) : null;
+              if (receiptDate && receiptDate <= toLocalDateString()) setDate(receiptDate);
               setReceiptImageUri(result.imageUri);
               setReceiptRawText(result.rawText);
 
@@ -133,6 +143,7 @@ export default function ExpenseFormWithOCR({ onSubmit }: ExpenseFormProps) {
       plot_id: selectedPlotId,
       receipt_image_uri: receiptImageUri,
       receipt_raw_text: receiptRawText,
+      date,
     });
 
     setTitle('');
@@ -143,6 +154,7 @@ export default function ExpenseFormWithOCR({ onSubmit }: ExpenseFormProps) {
     setVendorName('');
     setIsPaid(true);
     setSelectedPlotId(null);
+    setDate(toLocalDateString());
     setReceiptImageUri(null);
     setReceiptRawText(null);
 
@@ -151,7 +163,7 @@ export default function ExpenseFormWithOCR({ onSubmit }: ExpenseFormProps) {
       'Pengeluaran berhasil disimpan.',
       [{ text: 'OK', style: 'default' }],
     );
-  }, [isValid, title, description, amountValue, selectedCategory, isPaid, vendorName, selectedPlotId, receiptImageUri, receiptRawText, onSubmit]);
+  }, [isValid, title, description, amountValue, selectedCategory, isPaid, vendorName, selectedPlotId, receiptImageUri, receiptRawText, date, onSubmit]);
 
   return (
     <View style={styles.container}>
@@ -189,6 +201,8 @@ export default function ExpenseFormWithOCR({ onSubmit }: ExpenseFormProps) {
           </TouchableOpacity>
         </View>
       )}
+
+      <DateField label="Tanggal" value={date} onChange={setDate} />
 
       {/* Title Input */}
       <View style={styles.fieldGroup}>
@@ -571,6 +585,7 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
       backgroundColor: colors.danger,
     },
     radioLabel: {
+      flexShrink: 1,
       fontSize: fs.sm,
       fontWeight: FONT_WEIGHT.medium,
       color: colors.textSecondary,

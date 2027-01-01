@@ -71,6 +71,10 @@ describe('buildReportHtml', () => {
     assert.match(html, /Toko Tani/);
   });
 
+  it('pinjaman masuk berlabel Hutang, bukan Piutang', () => {
+    assert.match(buildReportHtml(makeData()), /<td[^>]*>Hutang<\/td>\s*<td[^>]*>Budi/);
+  });
+
   it('menampilkan placeholder untuk data kosong (bukan tabel kosong)', () => {
     const html = buildReportHtml(makeData({
       budgets: [],

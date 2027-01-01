@@ -23,7 +23,7 @@ import { useBudget } from '../../src/context/BudgetContext';
 import { formatIDR } from '../../src/utils/currency';
 import { SPACING, BORDER_RADIUS, FONT_WEIGHT, SHADOW, CATEGORIES, type ThemeColors } from '../../src/constants/theme';
 import { useTheme, useThemedStyles } from '../../src/context/ThemeContext';
-import { type Expense } from '../../src/database/expenseService';
+import { type Expense, type ExpenseInput, type ExpenseUpdate } from '../../src/database/expenseService';
 
 import ExpenseFormWithOCR from '../../src/components/ExpenseFormWithOCR';
 import ExpenseList from '../../src/components/ExpenseList';
@@ -85,17 +85,7 @@ export default function ExpensesScreen() {
     [isLoading, isLoadingMore, hasMore, loadMoreExpenses]
   );
 
-  const handleAddExpense = async (data: {
-    title: string;
-    description: string;
-    amount: number;
-    category: string;
-    is_paid: number;
-    vendor_name: string;
-    plot_id?: number | null;
-    receipt_image_uri?: string | null;
-    receipt_raw_text?: string | null;
-  }) => {
+  const handleAddExpense = async (data: Omit<ExpenseInput, 'season_code'>) => {
     try {
       await addExpense(data);
       Alert.alert('Berhasil ✅', 'Pengeluaran berhasil disimpan!');
@@ -114,12 +104,7 @@ export default function ExpensesScreen() {
 
   const handleSaveEdit = async (
     id: number,
-    data: {
-      title: string;
-      description: string;
-      amount: number;
-      category: string;
-    }
+    data: ExpenseUpdate
   ) => {
     try {
       await updateExpense(id, data);

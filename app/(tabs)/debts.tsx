@@ -33,12 +33,14 @@ export default function DebtsScreen() {
     overdueCount,
     isLoading,
     addDebt,
+    updateDebt,
     addPayment,
     deleteDebt,
     refreshDebts,
   } = useDebts();
 
   const [showAdd, setShowAdd] = useState(false);
+  const [editingDebt, setEditingDebt] = useState<Debt | null>(null);
   const [paymentDebt, setPaymentDebt] = useState<Debt | null>(null);
   const [filter, setFilter] = useState<FilterType>('all');
 
@@ -132,6 +134,7 @@ export default function DebtsScreen() {
               key={debt.id}
               debt={debt}
               onPayment={setPaymentDebt}
+              onEdit={setEditingDebt}
               onDelete={deleteDebt}
             />
           ))
@@ -149,8 +152,13 @@ export default function DebtsScreen() {
       </TouchableOpacity>
 
       <AddDebtModal
-        visible={showAdd}
+        visible={showAdd || editingDebt !== null}
+        debt={editingDebt}
         onSave={async (data) => {
+          if (editingDebt) {
+            await updateDebt(editingDebt.id, data);
+            return;
+          }
           await addDebt({
             type: data.type,
             counterparty: data.counterparty,
@@ -158,9 +166,13 @@ export default function DebtsScreen() {
             interest_rate: data.interest_rate,
             due_date: data.due_date || undefined,
             note: data.note || undefined,
+            date: data.date,
           });
         }}
-        onClose={() => setShowAdd(false)}
+        onClose={() => {
+          setShowAdd(false);
+          setEditingDebt(null);
+        }}
       />
 
       <DebtPaymentModal

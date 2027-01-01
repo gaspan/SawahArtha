@@ -23,29 +23,17 @@ import {
   type ThemeColors,
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
-import { formatCurrencyInput, formatIDR } from '../utils/currency';
-
-interface Expense {
-  id: number;
-  title: string;
-  description: string | null;
-  amount: number;
-  category: string;
-}
+import { formatCurrencyInput } from '../utils/currency';
+import { usePlots } from '../hooks/usePlots';
+import type { Expense, ExpenseUpdate } from '../database/expenseService';
+import PlotPicker from './PlotPicker';
+import DateField from './DateField';
 
 interface EditExpenseModalProps {
   visible: boolean;
   expense: Expense | null;
   onClose: () => void;
-  onSave: (
-    id: number,
-    data: {
-      title: string;
-      description: string;
-      amount: number;
-      category: string;
-    }
-  ) => Promise<void>;
+  onSave: (id: number, data: ExpenseUpdate) => Promise<void>;
 }
 
 export default function EditExpenseModal({
@@ -62,6 +50,11 @@ export default function EditExpenseModal({
   const [amountDisplay, setAmountDisplay] = useState('');
   const [amountValue, setAmountValue] = useState(0);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [vendorName, setVendorName] = useState('');
+  const [isPaid, setIsPaid] = useState(true);
+  const [plotId, setPlotId] = useState<number | null>(null);
+  const [date, setDate] = useState('');
+  const { plots } = usePlots();
   const [isSaving, setIsSaving] = useState(false);
 
   // Initialize fields when expense changes or modal opens
@@ -70,6 +63,10 @@ export default function EditExpenseModal({
       setTitle(expense.title);
       setDescription(expense.description || '');
       setSelectedCategory(expense.category);
+      setVendorName(expense.vendor_name || '');
+      setIsPaid(!!expense.is_paid);
+      setPlotId(expense.plot_id);
+      setDate(expense.date);
       
       const { display } = formatCurrencyInput(expense.amount.toString());
       setAmountDisplay(display);
@@ -102,6 +99,10 @@ export default function EditExpenseModal({
         description: description.trim(),
         amount: amountValue,
         category: selectedCategory,
+        vendor_name: vendorName.trim(),
+        is_paid: isPaid ? 1 : 0,
+        plot_id: plotId,
+        date,
       });
       onClose();
     } catch (error) {
@@ -109,7 +110,7 @@ export default function EditExpenseModal({
     } finally {
       setIsSaving(false);
     }
-  }, [isValid, title, description, amountValue, selectedCategory, expense, onSave, onClose]);
+  }, [isValid, title, description, amountValue, selectedCategory, vendorName, isPaid, plotId, date, expense, onSave, onClose]);
 
   return (
     <Modal
@@ -143,6 +144,8 @@ export default function EditExpenseModal({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
+            <DateField label="Tanggal" value={date} onChange={setDate} />
+
             {/* Title Input */}
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Judul Pengeluaran</Text>
@@ -175,6 +178,24 @@ export default function EditExpenseModal({
                   numberOfLines={3}
                   maxLength={500}
                   textAlignVertical="top"
+                />
+              </View>
+            </View>
+
+            {/* Vendor Name */}
+            <View style={styles.fieldGroup}>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Nama Toko / Supplier</Text>
+                <Text style={styles.optionalBadge}>opsional</Text>
+              </View>
+              <View style={styles.inputWrapper}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g., Toko Tani Makmur"
+                  placeholderTextColor={colors.textLight}
+                  value={vendorName}
+                  onChangeText={setVendorName}
+                  maxLength={100}
                 />
               </View>
             </View>
@@ -239,6 +260,45 @@ export default function EditExpenseModal({
                 })}
               </View>
             </View>
+
+            {/* Payment Status */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Status Pembayaran</Text>
+              <View style={styles.categoryContainer}>
+                {[
+                  { paid: true, label: 'Sudah Dibayar' },
+                  { paid: false, label: 'Belum Dibayar (Hutang)' },
+                ].map((opt) => {
+                  const active = isPaid === opt.paid;
+                  return (
+                    <TouchableOpacity
+                      key={opt.label}
+                      style={[
+                        styles.categoryPill,
+                        {
+                          borderWidth: active ? 2 : 1.5,
+                          borderColor: active ? colors.primary : colors.border,
+                          backgroundColor: active ? colors.primaryLight : colors.surface,
+                        },
+                      ]}
+                      onPress={() => setIsPaid(opt.paid)}
+                      activeOpacity={0.7}
+                    >
+                      <Text
+                        style={[
+                          styles.categoryPillText,
+                          { color: active ? colors.primaryDark : colors.textSecondary },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
+            <PlotPicker plots={plots} selectedPlotId={plotId} onChange={setPlotId} />
           </ScrollView>
 
           {/* Action Buttons */}

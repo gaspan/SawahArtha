@@ -52,8 +52,22 @@ export function computeDaysSincePlanting(photoDateStr: string, plantingDateStr: 
   return Math.floor((photo.getTime() - planting.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-/** Tanggal Tanam paling awal di musim ini (dari jurnal), atau null bila belum ada. */
-export async function getPlantingDate(db: SQLiteDatabase, seasonCode: string): Promise<string | null> {
+/**
+ * Tanggal tanam untuk foto pada `onDate`: kalender tanam petaknya, lalu kalender tanam lain
+ * di musim ini, lalu catatan Tanam paling awal di jurnal. Null bila belum ada.
+ */
+export async function getPlantingDate(
+  db: SQLiteDatabase,
+  seasonCode: string,
+  plotId: number | null,
+  onDate: string
+): Promise<string | null> {
+  const planting = await db.getFirstAsync<{ date: string }>(
+    `SELECT planting_date AS date FROM plantings WHERE season_code = ? AND planting_date <= ?
+     ORDER BY (plot_id IS ?) DESC, planting_date ASC LIMIT 1`,
+    [seasonCode, onDate, plotId]
+  );
+  if (planting) return planting.date;
   const row = await db.getFirstAsync<{ date: string }>(
     `SELECT date FROM farming_activities WHERE season_code = ? AND activity_type = 'Tanam' ORDER BY date ASC LIMIT 1`,
     [seasonCode]

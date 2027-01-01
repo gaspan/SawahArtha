@@ -106,7 +106,7 @@ Mengalkulasi kewajiban zakat pertanian secara otomatis:
 Pengingat terjadwal offline via `expo-notifications` (tanpa server):
 *   **Jatuh Tempo Hutang**: pengingat H-3 dan hari-H pukul 09:00 untuk setiap hutang belum lunas; jika sudah lewat jatuh tempo, pengingat harian sampai dilunasi.
 *   **Anggaran Terlampaui**: notifikasi harian 09:00 selama ada kategori dengan realisasi ≥ 80%, menyebut kategori yang terdampak.
-*   **Jadwal Tani**: pengingat harian 07:00 (opsional).
+*   **Jadwal Tani** (opsional): pukul 07:00 pada hari jadwal di kalender tanam; bila kalender masih kosong, pengingat umum harian.
 *   **Kontrol di Settings**: toggle notifikasi, toggle jadwal tani, dan tombol "Kirim Notifikasi Uji" (muncul 5 detik) untuk memverifikasi izin.
 *   **Sinkronisasi Otomatis**: jadwal dihitung ulang dari data SQLite setiap aplikasi dibuka/fokus, sehingga selalu mengikuti kondisi hutang & anggaran terbaru.
 
@@ -122,6 +122,8 @@ Tab kelima untuk mencatat kronologi kegiatan di sawah:
 *   **Filter Chip**: menyaring riwayat per jenis kegiatan (tap ulang untuk reset).
 *   **Form Ringkas**: nama kegiatan, pilihan petak lahan, dan catatan; tanggal terisi otomatis hari ini.
 *   **Riwayat Kronologis**: diurutkan dari terbaru, menampilkan badge jenis, label "Hari ini", nama petak, dan catatan, dengan opsi hapus berkonfirmasi.
+
+*   **Kalender Tanam** (sub-tab 🌱 Jadwal): isi tanggal tanam, varietas, umur varietas, dan umur bibit, lalu jadwal pupuk, penyiangan, cek hama, pengeringan, dan perkiraan panen tersusun otomatis. Tombol **Catat** menyimpan kegiatan ke jurnal; **Lewati** menutup jadwal yang tidak dikerjakan. Acuan waktunya tertulis di `src/utils/plantingSchedule.ts`.
 
 ### 14. Laporan PDF Musim 📄
 Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Data & Backup → **Laporan PDF Musim**):
@@ -245,7 +247,7 @@ Client ID Android sudah terisi di `app.json` → `extra.googleDriveClientIds.and
 
 ## 🗄️ Arsitektur Database (SQLite Schema)
 
-Database SQLite lokal terdiri dari 12 tabel (11 tabel data + 1 tabel marker migrasi):
+Database SQLite lokal terdiri dari 13 tabel (12 tabel data + 1 tabel marker migrasi):
 
 ```sql
 -- 1. Tabel Musim Tanam
@@ -375,7 +377,21 @@ CREATE TABLE IF NOT EXISTS farming_activities (
   title TEXT NOT NULL,
   date TEXT NOT NULL,
   plot_id INTEGER,
-  note TEXT
+  note TEXT,
+  planting_id INTEGER, -- jadwal kalender tanam yang diselesaikan
+  task_key TEXT
+);
+
+-- 13. Tabel Kalender Tanam
+CREATE TABLE IF NOT EXISTS plantings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  season_code TEXT NOT NULL,
+  plot_id INTEGER,
+  variety TEXT NOT NULL,
+  planting_date TEXT NOT NULL,
+  maturity_days INTEGER NOT NULL,
+  seedling_age INTEGER NOT NULL DEFAULT 21,
+  skipped_tasks TEXT NOT NULL DEFAULT ''
 );
 
 -- Kolom multi-lahan pada tabel transaksi (via ALTER TABLE, idempotent)

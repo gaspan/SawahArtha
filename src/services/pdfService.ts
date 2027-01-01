@@ -7,7 +7,8 @@ import { shareAsync } from 'expo-sharing';
 import { Platform } from 'react-native';
 import { type SQLiteDatabase } from 'expo-sqlite';
 import { buildReportHtml, type PdfReportData } from '../utils/pdfHtml';
-import { getNisabGKG, ZAKAT_RATE } from '../utils/zakat';
+import { getZakatSummary, resolveRefPrice, resolveValuationPrice } from '../utils/zakat';
+import { toLocalDateString } from '../utils/dateUtil';
 
 export async function buildPdfReport(
   db: SQLiteDatabase,
@@ -92,16 +93,16 @@ export async function buildPdfReport(
   const totalGKG = income.reduce((s, i) => s + i.gkg_weight, 0);
   const totalGacongWeight = income.reduce((s, i) => s + (i.gacong_weight || 0), 0);
   const totalRevenue = sales.reduce((s, x) => s + x.total_revenue, 0);
-  const refPricePerKg = season?.ref_price_per_kg ?? 0;
-  const unsoldGKG = Math.max(0, totalGKG - sales.reduce((s, x) => s + x.gkg_sold, 0));
+  const totalGKGSold = sales.reduce((s, x) => s + x.gkg_sold, 0);
+  const avgPricePerKg = totalGKGSold > 0 ? totalRevenue / totalGKGSold : 0;
+  const refPricePerKg = resolveRefPrice(season?.ref_price_per_kg, avgPricePerKg);
+  const unsoldGKG = Math.max(0, totalGKG - totalGKGSold);
   const totalRevenueEstimate = totalRevenue + unsoldGKG * refPricePerKg;
 
-  const zakatRate = ZAKAT_RATE;
-  const zakatKg = totalGKG >= getNisabGKG() ? totalGKG * zakatRate : 0;
-  const zakatRp =
-    zakatKg > 0 && sales.length > 0
-      ? zakatKg * (totalRevenue / Math.max(1, sales.reduce((s, x) => s + x.gkg_sold, 0)))
-      : 0;
+  const { zakatKg, zakatRp } = getZakatSummary(
+    totalGKG,
+    resolveValuationPrice(avgPricePerKg, refPricePerKg)
+  );
 
   const hppPerKg = totalGKG > 0 ? totalExpenses / totalGKG : 0;
   const netProfit = totalRevenueEstimate - totalExpenses - zakatRp;
@@ -181,7 +182,7 @@ export async function buildPdfReport(
 
   const html = buildReportHtml(data);
   const { uri } = await Print.printToFileAsync({ html, base64: false });
-  const fileName = `SawahArtha_Laporan_${seasonCode.replace(/[^A-Za-z0-9_-]/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`;
+  const fileName = `SawahArtha_Laporan_${seasonCode.replace(/[^A-Za-z0-9_-]/g, '_')}_${toLocalDateString()}.pdf`;
   return { uri, fileName };
 }
 

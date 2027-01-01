@@ -35,6 +35,8 @@ interface SettingsContextType {
   setRendemenRatioSetting: (ratio: number) => Promise<void>;
   appsScriptUrl: string;
   setAppsScriptUrl: (url: string) => Promise<void>;
+  /** Muat ulang dari database, mis. setelah restore backup. */
+  reloadSettings: () => Promise<void>;
 }
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
@@ -51,6 +53,32 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [appsScriptUrl, setAppsScriptUrlState] = useState('');
   const [isLoaded, setIsLoaded] = useState(false);
 
+  const applySettings = useCallback((settings: Record<string, string>) => {
+    const nf = settings[SETTING_KEYS.numberFormat];
+    const dls = settings[SETTING_KEYS.defaultLandSize];
+    const drp = settings[SETTING_KEYS.defaultRefPrice];
+    const lba = settings[SETTING_KEYS.lastBackupAt];
+    const ntf = settings[SETTING_KEYS.notificationsEnabled];
+    const farm = settings[SETTING_KEYS.farmReminderEnabled];
+    const rendemen = settings[SETTING_KEYS.rendemenRatio];
+    const asUrl = settings[SETTING_KEYS.appsScriptUrl];
+
+    const fmt: NumberFormat = nf === 'comma' ? 'comma' : 'dot';
+    setNumberFormatState(fmt);
+    setThousandsSeparator(fmt === 'comma' ? ',' : '.');
+    if (dls) setDefaultLandSizeState(parseFloat(dls) || 1400);
+    if (drp) setDefaultRefPriceState(parseFloat(drp) || 0);
+    if (lba) setLastBackupAtState(lba);
+    setNotificationsEnabledState(ntf === '1');
+    setFarmReminderEnabledState(farm === '1');
+    if (asUrl) setAppsScriptUrlState(asUrl);
+    const ratio = parseFloat(rendemen || '');
+    if (!isNaN(ratio) && ratio > 0) {
+      setRendemenRatioState(ratio);
+      setRendemenRatio(ratio);
+    }
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
     const load = async () => {
@@ -58,29 +86,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         const settings = await getAllSettings(db);
         if (!isMounted) return;
 
-        const nf = settings[SETTING_KEYS.numberFormat];
-        const dls = settings[SETTING_KEYS.defaultLandSize];
-        const drp = settings[SETTING_KEYS.defaultRefPrice];
-        const lba = settings[SETTING_KEYS.lastBackupAt];
-        const ntf = settings[SETTING_KEYS.notificationsEnabled];
-        const farm = settings[SETTING_KEYS.farmReminderEnabled];
-        const rendemen = settings[SETTING_KEYS.rendemenRatio];
-        const asUrl = settings[SETTING_KEYS.appsScriptUrl];
-
-        const fmt: NumberFormat = nf === 'comma' ? 'comma' : 'dot';
-        setNumberFormatState(fmt);
-        setThousandsSeparator(fmt === 'comma' ? ',' : '.');
-        if (dls) setDefaultLandSizeState(parseFloat(dls) || 1400);
-        if (drp) setDefaultRefPriceState(parseFloat(drp) || 0);
-        if (lba) setLastBackupAtState(lba);
-        setNotificationsEnabledState(ntf === '1');
-        setFarmReminderEnabledState(farm === '1');
-        if (asUrl) setAppsScriptUrlState(asUrl);
-        const ratio = parseFloat(rendemen || '');
-        if (!isNaN(ratio) && ratio > 0) {
-          setRendemenRatioState(ratio);
-          setRendemenRatio(ratio);
-        }
+        applySettings(settings);
       } catch (error: any) {
         if (!isMounted) return;
         if (
@@ -100,7 +106,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [db]);
+  }, [db, applySettings]);
+
+  const reloadSettings = useCallback(async () => {
+    applySettings(await getAllSettings(db));
+  }, [db, applySettings]);
 
   const setNumberFormat = useCallback(
     async (format: NumberFormat) => {
@@ -218,6 +228,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setRendemenRatioSetting,
       appsScriptUrl,
       setAppsScriptUrl,
+      reloadSettings,
     }),
     [
       numberFormat,
@@ -236,6 +247,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setRendemenRatioSetting,
       appsScriptUrl,
       setAppsScriptUrl,
+      reloadSettings,
     ]
   );
 

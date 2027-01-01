@@ -4,6 +4,7 @@ import { useSeason } from '../context/SeasonContext';
 import {
   getActivities,
   addActivity as addActivityDB,
+  updateActivity as updateActivityDB,
   deleteActivity as deleteActivityDB,
   type FarmingActivity,
   type ActivityInput,
@@ -14,6 +15,7 @@ interface UseActivitiesReturn {
   activities: FarmingActivity[];
   isLoading: boolean;
   addActivity: (input: ActivityInput) => Promise<void>;
+  updateActivity: (id: number, input: ActivityInput) => Promise<void>;
   deleteActivity: (id: number) => Promise<void>;
   refreshActivities: () => Promise<void>;
 }
@@ -47,6 +49,14 @@ export function useActivities(): UseActivitiesReturn {
     [db, selectedSeason, refreshActivities]
   );
 
+  const updateActivity = useCallback(
+    async (id: number, input: ActivityInput) => {
+      await updateActivityDB(db, id, input);
+      await refreshActivities();
+    },
+    [db, refreshActivities]
+  );
+
   const deleteActivity = useCallback(
     async (id: number) => {
       await deleteActivityDB(db, id);
@@ -55,7 +65,7 @@ export function useActivities(): UseActivitiesReturn {
     [db, refreshActivities]
   );
 
-  return { activities, isLoading, addActivity, deleteActivity, refreshActivities };
+  return { activities, isLoading, addActivity, updateActivity, deleteActivity, refreshActivities };
 }
 
 export type { ActivityType };

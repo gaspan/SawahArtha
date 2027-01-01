@@ -9,23 +9,24 @@ import {
 } from '../constants/theme';
 import { useTheme, useThemedStyles } from '../context/ThemeContext';
 import { formatIDR } from '../utils/currency';
-import { computeTotalWithInterest, isOverdue } from '../database/debtService';
+import { formatDate } from '../utils/dateUtil';
+import { getDebtBalance, isOverdue } from '../database/debtService';
 import type { Debt } from '../database/debtService';
 
 interface Props {
   debt: Debt;
   onPayment: (debt: Debt) => void;
+  onEdit: (debt: Debt) => void;
   onDelete: (id: number) => void;
 }
 
-export default function DebtCard({ debt, onPayment, onDelete }: Props) {
+export default function DebtCard({ debt, onPayment, onEdit, onDelete }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
 
-  const totalOwed = computeTotalWithInterest(debt.amount, debt.interest_rate, debt.date);
-  const progressPct = debt.amount > 0 ? (debt.paid_amount / debt.amount) * 100 : 0;
+  const { totalOwed, interest, remaining } = getDebtBalance(debt);
+  const progressPct = debt.is_settled ? 100 : totalOwed > 0 ? (debt.paid_amount / totalOwed) * 100 : 0;
   const safePct = Math.min(progressPct, 100);
-  const remaining = debt.amount - debt.paid_amount;
   const isLoan = debt.type === 'loan_in';
   const isOver = isOverdue(debt.due_date);
 
@@ -59,13 +60,18 @@ export default function DebtCard({ debt, onPayment, onDelete }: Props) {
             </View>
           ) : null}
         </View>
-        <TouchableOpacity
-          style={styles.deleteBtn}
-          onPress={handleDelete}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.deleteBtnText}>Hapus</Text>
-        </TouchableOpacity>
+        <View style={styles.typeRow}>
+          <TouchableOpacity style={styles.editBtn} onPress={() => onEdit(debt)} activeOpacity={0.7}>
+            <Text style={styles.editBtnText}>Edit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.deleteBtn}
+            onPress={handleDelete}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.deleteBtnText}>Hapus</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       <Text style={styles.name}>{debt.counterparty}</Text>
@@ -79,7 +85,7 @@ export default function DebtCard({ debt, onPayment, onDelete }: Props) {
           <View style={styles.amountBox}>
             <Text style={styles.amountLabel}>Bunga {debt.interest_rate}%/th</Text>
             <Text style={styles.amountValueSecondary}>
-              +{formatIDR(totalOwed - debt.amount)}
+              +{formatIDR(interest)}
             </Text>
           </View>
         )}
@@ -111,6 +117,8 @@ export default function DebtCard({ debt, onPayment, onDelete }: Props) {
             : 'Lunas'}
         </Text>
       </View>
+
+      <Text style={styles.dueDate}>Tanggal: {formatDate(debt.date)}</Text>
 
       {debt.due_date && (
         <Text style={styles.dueDate}>
@@ -216,6 +224,14 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     paddingVertical: 2,
   },
   deleteBtnText: {
+    fontSize: fs.xs,
+    color: colors.textLight,
+  },
+  editBtn: {
+    paddingHorizontal: SPACING.xs + 2,
+    paddingVertical: 2,
+  },
+  editBtnText: {
     fontSize: fs.xs,
     color: colors.textLight,
   },

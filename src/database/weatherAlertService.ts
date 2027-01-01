@@ -4,6 +4,7 @@
  */
 import { type SQLiteDatabase } from 'expo-sqlite';
 import type { SmartWeatherAlert } from '../utils/weatherAlerts';
+import { toLocalDateString } from '../utils/dateUtil';
 
 export interface StoredWeatherAlert {
   id: number;
@@ -17,7 +18,7 @@ export interface StoredWeatherAlert {
 }
 
 function todayKey(): string {
-  return new Date().toISOString().split('T')[0];
+  return toLocalDateString();
 }
 
 export async function getWeatherAlerts(
