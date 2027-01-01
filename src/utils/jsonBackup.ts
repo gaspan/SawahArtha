@@ -6,6 +6,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import { type SQLiteDatabase } from 'expo-sqlite';
+import { selectExpiredBackups } from './autoBackup';
 import { backupFileName, type BackupPayload } from './backupCore';
 import {
   BACKUP_TABLES,
@@ -78,6 +79,43 @@ export async function persistReceiptImage(uri: string): Promise<string> {
   return dest;
 }
 
+const folderUriFile = () => `${FileSystem.documentDirectory}backup_dir_uri.txt`;
+
+/** Folder backup yang sudah dipilih (Android), atau null. */
+export async function getBackupFolder(): Promise<string | null> {
+  try {
+    if (!(await FileSystem.getInfoAsync(folderUriFile())).exists) return null;
+    return (await FileSystem.readAsStringAsync(folderUriFile())) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Minta pengguna memilih folder backup (Android); null bila dibatalkan. */
+export async function chooseBackupFolder(): Promise<string | null> {
+  const permissions = await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+  if (!permissions.granted) return null;
+  await FileSystem.writeAsStringAsync(folderUriFile(), permissions.directoryUri);
+  return permissions.directoryUri;
+}
+
+/** Tulis berkas baru di folder Android; berkas yang gagal ditulis tidak ditinggalkan. */
+async function writeToFolder(folder: string, fileName: string, json: string): Promise<string> {
+  const { StorageAccessFramework } = FileSystem;
+  const uri = await StorageAccessFramework.createFileAsync(
+    folder,
+    fileName.replace('.json', ''),
+    'application/json'
+  );
+  try {
+    await FileSystem.writeAsStringAsync(uri, json);
+  } catch (error) {
+    await StorageAccessFramework.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    throw error;
+  }
+  return uri;
+}
+
 export async function writeBackupFile(
   db: SQLiteDatabase
 ): Promise<{ filePath: string; skippedPhotos: number }> {
@@ -86,47 +124,34 @@ export async function writeBackupFile(
   const json = JSON.stringify({ ...payload, files });
 
   if (Platform.OS === 'android') {
-    const { StorageAccessFramework } = FileSystem;
-    const uriFile = `${FileSystem.documentDirectory}backup_dir_uri.txt`;
-
-    let directoryUri = '';
-    try {
-      const exists = await FileSystem.getInfoAsync(uriFile);
-      if (exists.exists) {
-        directoryUri = await FileSystem.readAsStringAsync(uriFile);
-      }
-    } catch {
-      // ignore
-    }
-
-    if (!directoryUri) {
-      const permissions = await StorageAccessFramework.requestDirectoryPermissionsAsync();
-      if (!permissions.granted) {
-        throw new Error('Izin akses folder ditolak. Gagal menyimpan file backup.');
-      }
-      directoryUri = permissions.directoryUri;
-      await FileSystem.writeAsStringAsync(uriFile, directoryUri, {
-        encoding: FileSystem.EncodingType.UTF8,
-      });
-    }
-
-    const cleanName = backupFileName().replace('.json', '');
-    const fileUri = await StorageAccessFramework.createFileAsync(
-      directoryUri,
-      cleanName,
-      'application/json'
-    );
-    await FileSystem.writeAsStringAsync(fileUri, json, {
-      encoding: FileSystem.EncodingType.UTF8,
-    });
-    return { filePath: fileUri, skippedPhotos };
+    const folder = (await getBackupFolder()) ?? (await chooseBackupFolder());
+    if (!folder) throw new Error('Izin akses folder ditolak. Gagal menyimpan file backup.');
+    return { filePath: await writeToFolder(folder, backupFileName(), json), skippedPhotos };
   }
 
   const filePath = `${FileSystem.documentDirectory}${backupFileName()}`;
-  await FileSystem.writeAsStringAsync(filePath, json, {
-    encoding: FileSystem.EncodingType.UTF8,
-  });
+  await FileSystem.writeAsStringAsync(filePath, json);
   return { filePath, skippedPhotos };
+}
+
+/** Simpan backup otomatis, lalu hapus berkas otomatis yang sudah lama. */
+export async function writeAutoBackupFile(json: string, fileName: string): Promise<void> {
+  let existing: string[];
+  if (Platform.OS === 'android') {
+    const folder = await getBackupFolder();
+    if (!folder) throw new Error('Folder backup belum dipilih.');
+    await writeToFolder(folder, fileName, json);
+    existing = await FileSystem.StorageAccessFramework.readDirectoryAsync(folder).catch(() => []);
+  } else {
+    const folder = `${FileSystem.documentDirectory}backup_otomatis/`;
+    await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+    await FileSystem.writeAsStringAsync(folder + fileName, json);
+    existing = (await FileSystem.readDirectoryAsync(folder)).map((name) => folder + name);
+  }
+  // Backup baru sudah aman; gagal merapikan berkas lama bukan kegagalan backup.
+  for (const uri of selectExpiredBackups(existing)) {
+    await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+  }
 }
 
 /** Gabungkan backup ke database; lihat restorePayload untuk aturannya. */

@@ -13,6 +13,7 @@ import React, {
 } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import { getAllSettings, getSetting, setSetting, SETTING_KEYS } from '../database/settingsService';
+import { parseAutoBackupState, type AutoBackupState } from '../utils/autoBackup';
 import { setThousandsSeparator } from '../utils/formatConfig';
 import { setRendemenRatio, DEFAULT_RENDEMEN_RATIO } from '../utils/zakat';
 
@@ -35,6 +36,16 @@ interface SettingsContextType {
   setRendemenRatioSetting: (ratio: number) => Promise<void>;
   appsScriptUrl: string;
   setAppsScriptUrl: (url: string) => Promise<void>;
+  autoBackupEnabled: boolean;
+  setAutoBackupEnabled: (enabled: boolean) => Promise<void>;
+  autoCloudEnabled: boolean;
+  setAutoCloudEnabled: (enabled: boolean) => Promise<void>;
+  autoBackupState: AutoBackupState;
+  setAutoBackupState: (state: AutoBackupState) => Promise<void>;
+  /** Bertambah saat folder backup diganti, supaya backup langsung dicoba lagi. */
+  backupFolderVersion: number;
+  /** Panggil setelah folder diganti: backup ditulis ulang ke folder baru. */
+  onBackupFolderChanged: () => Promise<void>;
   /** Muat ulang dari database, mis. setelah restore backup. */
   reloadSettings: () => Promise<void>;
 }
@@ -51,6 +62,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [farmReminderEnabled, setFarmReminderEnabledState] = useState(false);
   const [rendemenRatio, setRendemenRatioState] = useState(DEFAULT_RENDEMEN_RATIO);
   const [appsScriptUrl, setAppsScriptUrlState] = useState('');
+  const [autoBackupEnabled, setAutoBackupEnabledState] = useState(false);
+  const [autoCloudEnabled, setAutoCloudEnabledState] = useState(false);
+  const [autoBackupState, setAutoBackupStateState] = useState<AutoBackupState>({});
+  const [backupFolderVersion, setBackupFolderVersion] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
 
   const applySettings = useCallback((settings: Record<string, string>) => {
@@ -72,6 +87,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setNotificationsEnabledState(ntf === '1');
     setFarmReminderEnabledState(farm === '1');
     if (asUrl) setAppsScriptUrlState(asUrl);
+    setAutoBackupEnabledState(settings[SETTING_KEYS.autoBackupEnabled] === '1');
+    setAutoCloudEnabledState(settings[SETTING_KEYS.autoCloudEnabled] === '1');
+    setAutoBackupStateState(parseAutoBackupState(settings[SETTING_KEYS.autoBackupState]));
     const ratio = parseFloat(rendemen || '');
     if (!isNaN(ratio) && ratio > 0) {
       setRendemenRatioState(ratio);
@@ -210,6 +228,35 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [db]
   );
 
+  const setAutoBackupEnabled = useCallback(
+    async (enabled: boolean) => {
+      setAutoBackupEnabledState(enabled);
+      await setSetting(db, SETTING_KEYS.autoBackupEnabled, enabled ? '1' : '0');
+    },
+    [db]
+  );
+
+  const setAutoCloudEnabled = useCallback(
+    async (enabled: boolean) => {
+      setAutoCloudEnabledState(enabled);
+      await setSetting(db, SETTING_KEYS.autoCloudEnabled, enabled ? '1' : '0');
+    },
+    [db]
+  );
+
+  const setAutoBackupState = useCallback(
+    async (state: AutoBackupState) => {
+      setAutoBackupStateState(state);
+      await setSetting(db, SETTING_KEYS.autoBackupState, JSON.stringify(state));
+    },
+    [db]
+  );
+
+  const onBackupFolderChanged = useCallback(async () => {
+    await setAutoBackupState({ ...autoBackupState, folder: undefined });
+    setBackupFolderVersion((v) => v + 1);
+  }, [autoBackupState, setAutoBackupState]);
+
   const value = useMemo<SettingsContextType>(
     () => ({
       numberFormat,
@@ -228,6 +275,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setRendemenRatioSetting,
       appsScriptUrl,
       setAppsScriptUrl,
+      autoBackupEnabled,
+      setAutoBackupEnabled,
+      autoCloudEnabled,
+      setAutoCloudEnabled,
+      autoBackupState,
+      setAutoBackupState,
+      backupFolderVersion,
+      onBackupFolderChanged,
       reloadSettings,
     }),
     [
@@ -247,6 +302,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setRendemenRatioSetting,
       appsScriptUrl,
       setAppsScriptUrl,
+      autoBackupEnabled,
+      setAutoBackupEnabled,
+      autoCloudEnabled,
+      setAutoCloudEnabled,
+      autoBackupState,
+      setAutoBackupState,
+      backupFolderVersion,
+      onBackupFolderChanged,
       reloadSettings,
     ]
   );

@@ -57,7 +57,13 @@ export const PHOTO_TABLES = ['diary_photos', 'receipt_images'];
 export const BACKUP_TABLES = ['seasons', 'budgets', ...UID_TABLES];
 
 /** Tidak dipulihkan: milik perangkat ini, bukan data pengguna. */
-const DEVICE_SETTINGS: string[] = [SETTING_KEYS.lastBackupAt, SETTING_KEYS.notificationsEnabled];
+const DEVICE_SETTINGS: string[] = [
+  SETTING_KEYS.lastBackupAt,
+  SETTING_KEYS.notificationsEnabled,
+  SETTING_KEYS.autoBackupEnabled,
+  SETTING_KEYS.autoCloudEnabled,
+  SETTING_KEYS.autoBackupState,
+];
 const KNOWN_SETTINGS: string[] = Object.values(SETTING_KEYS);
 
 const NOT_COMPARED = new Set(['id', 'uid', 'plot_id', 'planting_id', 'task_key', 'image_uri', 'thumbnail_uri']);

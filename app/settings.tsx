@@ -15,6 +15,7 @@ import {
   Alert,
   ActivityIndicator,
   Linking,
+  Platform,
   Switch,
   Modal,
   TextInput,
@@ -41,7 +42,10 @@ import { convertToCSV, exportToCSVFile, importFromCSV } from '../src/utils/csv';
 import {
   writeBackupFile,
   restoreFromBackup,
+  getBackupFolder,
+  chooseBackupFolder,
 } from '../src/utils/jsonBackup';
+import { KEEP_DAYS, type TargetState } from '../src/utils/autoBackup';
 import { parseBackupPayload, type BackupPayload } from '../src/utils/backupCore';
 import { getAllSettings } from '../src/database/settingsService';
 import { getActiveSeason } from '../src/database/seasonService';
@@ -57,6 +61,14 @@ import {
   downloadBackupFromAppsScript,
 } from '../src/services/appsScriptService';
 import Constants from 'expo-constants';
+
+function backupStatus(target: 'folder' | 'cloud', state: TargetState | undefined): string {
+  const last = state?.at ? `Terakhir berhasil: ${new Date(state.at).toLocaleString('id-ID')}` : 'Belum ada backup';
+  if (!state?.error) return last;
+  return target === 'folder'
+    ? `⚠️ Folder tidak bisa ditulisi. Pilih lagi lewat Ganti Folder Backup.\n${last}`
+    : `⚠️ Belum terkirim, dicoba lagi saat app dibuka (${state.error})\n${last}`;
+}
 
 function SectionHeader({ title }: { title: string }) {
   const styles = useThemedStyles(makeStyles);
@@ -147,6 +159,12 @@ export default function SettingsScreen() {
     setRendemenRatioSetting,
     appsScriptUrl,
     setAppsScriptUrl,
+    autoBackupEnabled,
+    setAutoBackupEnabled,
+    autoCloudEnabled,
+    setAutoCloudEnabled,
+    autoBackupState,
+    onBackupFolderChanged,
     reloadSettings,
   } = useSettings();
   const { selectedSeason, seasons, switchSeason } = useSeason();
@@ -226,6 +244,20 @@ export default function SettingsScreen() {
           },
         ]
       );
+    });
+
+  const handleToggleAutoBackup = (enabled: boolean) =>
+    run('auto', async () => {
+      if (enabled && Platform.OS === 'android' && !(await getBackupFolder()) && !(await chooseBackupFolder())) {
+        Alert.alert('Folder Belum Dipilih', 'Pilih folder penyimpanan agar backup otomatis bisa berjalan.');
+        return;
+      }
+      await setAutoBackupEnabled(enabled);
+    });
+
+  const handleChangeFolder = () =>
+    run('auto', async () => {
+      if (await chooseBackupFolder()) await onBackupFolderChanged();
     });
 
   const handleBackupJSON = () =>
@@ -552,6 +584,59 @@ export default function SettingsScreen() {
           />
         </View>
 
+        {/* ── Backup Otomatis ── */}
+        <SectionHeader title="Backup Otomatis" />
+        <View style={styles.card}>
+          <Row
+            title="Backup Otomatis"
+            subtitle={
+              autoBackupEnabled
+                ? backupStatus('folder', autoBackupState.folder)
+                : `Simpan data ke folder HP setiap ada perubahan, untuk ${KEEP_DAYS} hari terakhir`
+            }
+          >
+            <Switch
+              value={autoBackupEnabled}
+              onValueChange={handleToggleAutoBackup}
+              trackColor={{ true: colors.primary }}
+              thumbColor={colors.surface}
+              accessibilityLabel="Backup Otomatis"
+            />
+          </Row>
+          {autoBackupEnabled && Platform.OS === 'android' && (
+            <Row
+              title="Ganti Folder Backup"
+              subtitle="Folder ini juga dipakai untuk Backup JSON Penuh"
+              onPress={handleChangeFolder}
+            />
+          )}
+          {autoBackupEnabled && (
+            <Row
+              title="Kirim Juga ke Cloud"
+              subtitle={
+                !appsScriptUrl
+                  ? 'Isi URL Google Apps Script di bawah dulu'
+                  : autoCloudEnabled
+                    ? backupStatus('cloud', autoBackupState.cloud)
+                    : 'Aman bila HP hilang atau rusak'
+              }
+            >
+              <Switch
+                value={autoCloudEnabled && !!appsScriptUrl}
+                disabled={!appsScriptUrl}
+                onValueChange={(v) => run('auto', () => setAutoCloudEnabled(v))}
+                trackColor={{ true: colors.primary }}
+                thumbColor={colors.surface}
+                accessibilityLabel="Kirim Juga ke Cloud"
+              />
+            </Row>
+          )}
+          <Text style={styles.autoNote}>
+            Isi foto tidak ikut. Sesekali pakai Backup JSON Penuh untuk menyimpan foto. Untuk memulihkan, pilih
+            berkas SawahArtha_Otomatis lewat Restore Backup JSON.
+          </Text>
+        </View>
+
         {/* ── Data & Backup ── */}
         <SectionHeader title="Data & Backup" />
         <View style={styles.card}>
@@ -751,6 +836,12 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../src/constants/the
       fontSize: fs.xs,
       color: colors.textLight,
       marginTop: 2,
+    },
+    autoNote: {
+      fontSize: fs.xs,
+      color: colors.textSecondary,
+      lineHeight: 18,
+      paddingVertical: SPACING.sm + 2,
     },
     chipRow: {
       flexDirection: 'row',

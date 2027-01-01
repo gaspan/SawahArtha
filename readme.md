@@ -180,7 +180,6 @@ Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Da
 | — | **Edit kegiatan jurnal** — saat ini hanya tambah & hapus | perlu `updateActivity` + modal edit |
 | — | **Pilih tanggal kegiatan** — jurnal selalu memakai tanggal hari ini | butuh date picker |
 | — | **Analisis per petak** — bandingkan produktivitas & biaya antar petak | data `plot_id` sudah tersedia |
-| — | **Auto-backup terjadwal ke Drive** — cadangkan otomatis + rotasi 5 file terakhir | butuh background task |
 
 ---
 
@@ -222,6 +221,7 @@ Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Da
 
 #### 4D. Backup & Restore — ✅ DONE
 
+*   **Backup otomatis** (`src/utils/autoBackup.ts`, `AutoBackupRunner`): saat app dibuka, dilanjutkan, atau ditinggalkan, data yang berubah disimpan ke folder HP pilihan pengguna (satu berkas per hari untuk 7 hari terakhir, hingga 10 berkas untuk hari terakhir) dan, bila diaktifkan, ke Apps Script. Isi foto tidak ikut. Kegagalan tampil di Settings dan Dashboard.
 *   **Backup JSON penuh** (`src/utils/jsonBackup.ts`): mengekspor seluruh 10 tabel data (seasons, expenses, income, sales, budgets, budget_logs, debts, debt_payments, plots, farming_activities) + settings. **Ini memperbaiki bug lama**: CSV sebelumnya kehilangan anggaran, hutang, cicilan, status bayar, vendor, dan buyer.
 *   **Restore transaksional**: merge dengan ID asli, duplikat di-skip, FK cicilan tetap utuh.
 *   **Google Drive sync** (`src/services/driveService.ts`): OAuth authorization-code + PKCE via `expo-auth-session`. Kode otorisasi ditukar menjadi token lewat `exchangeDriveCode` (`exchangeCodeAsync` + `code_verifier`), refresh token disimpan di `expo-secure-store`, scope `drive.file` (hanya file buatan app), folder `SawahArtha Backups`, upload/list/download-restore.

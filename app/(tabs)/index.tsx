@@ -43,6 +43,7 @@ import QuickFeed, { type FeedTransaction } from '../../src/components/QuickFeed'
 import BudgetCard from '../../src/components/BudgetCard';
 import BudgetEditModal from '../../src/components/BudgetEditModal';
 import BudgetLogModal from '../../src/components/BudgetLogModal';
+import BackupWarningCard from '../../src/components/BackupWarningCard';
 import CarryInfoCard from '../../src/components/CarryInfoCard';
 import CashPositionCard from '../../src/components/CashPositionCard';
 import { useDebts } from '../../src/hooks/useDebts';
@@ -282,6 +283,8 @@ export default function DashboardScreen() {
           onSelectSeason={switchSeason}
           onNewSeason={() => setShowNewSeasonModal(true)}
         />
+
+        <BackupWarningCard />
 
         {/* Cuaca & Rekomendasi Pintar */}
         <WeatherWidget
