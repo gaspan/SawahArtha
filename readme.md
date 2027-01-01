@@ -114,6 +114,7 @@ Pengingat terjadwal offline via `expo-notifications` (tanpa server):
 Satu musim tanam dapat dipecah menjadi beberapa petak lahan:
 *   **Kartu Petak Lahan** di Dashboard: daftar petak, ringkasan jumlah petak + total luas, tambah/edit/hapus lewat modal.
 *   **Tagging Transaksi**: form Pengeluaran, Panen, Penjualan, dan Jurnal memiliki *chip picker* petak (opsional, default "Semua"). Picker otomatis tersembunyi bila belum ada petak.
+*   **Laba per Petak**: pendapatan, biaya, zakat, dan laba tiap petak di Dashboard dan PDF. Catatan tanpa petak dibagi otomatis (aturannya di `src/utils/plotProfit.ts`), sehingga jumlahnya sama dengan laba musim.
 *   **Hapus Aman**: menghapus petak tidak menghapus transaksi — kolom `plot_id` pada catatan terkait di-set `NULL` dalam satu transaksi SQLite.
 
 ### 13. Jurnal Kegiatan Tani 📔
@@ -127,7 +128,7 @@ Tab kelima untuk mencatat kronologi kegiatan di sawah:
 
 ### 14. Laporan PDF Musim 📄
 Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Data & Backup → **Laporan PDF Musim**):
-*   **7 Section**: Ringkasan Keuangan (11 metrik), Anggaran per Kategori, Hutang & Piutang, Petak Lahan, Jurnal Kegiatan Tani, Pengeluaran, dan Penjualan Gabah.
+*   **Section**: Ringkasan Keuangan (11 metrik), Anggaran per Kategori, Hutang & Piutang, Petak Lahan, Laba per Petak, Jurnal Kegiatan Tani, Pengeluaran, dan Penjualan Gabah.
 *   **Metrik Ringkasan**: total modal, GKP, GKG, biaya gacong, pendapatan terjual, estimasi pendapatan, HPP/kg, zakat (kg & Rp), laba bersih setelah zakat, serta ROI.
 *   **Cetak & Bagikan**: PDF dihasilkan `expo-print` lalu dibuka melalui share sheet OS (`expo-sharing`) untuk disimpan, dikirim, atau dicetak.
 

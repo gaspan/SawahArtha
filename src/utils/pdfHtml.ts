@@ -3,6 +3,8 @@
  * Tier: Laporan PDF/Cetak ringkasan musim.
  */
 
+import type { PlotProfit } from './plotProfit';
+
 export interface PdfBudgetRow {
   category: string;
   budgetAmount: number;
@@ -51,6 +53,7 @@ export interface PdfReportData {
   budgets: PdfBudgetRow[];
   debts: PdfDebtRow[];
   plots: Array<{ name: string; landSizeM2: number; note: string | null }>;
+  plotProfits?: PlotProfit[];
   activities: Array<{
     activityType: string;
     title: string;
@@ -133,6 +136,15 @@ export function buildReportHtml(data: PdfReportData): string {
     esc(p.note ?? ''),
   ]);
 
+  const plotProfitRows = (data.plotProfits ?? []).map((p) => [
+    esc(p.name),
+    kg(p.gkg),
+    rupiah(p.revenue),
+    rupiah(p.totalCost),
+    rupiah(p.zakatRp),
+    rupiah(p.profit),
+  ]);
+
   const activityRows = data.activities.map((a) => [
     esc(a.date),
     esc(a.activityType),
@@ -208,6 +220,10 @@ export function buildReportHtml(data: PdfReportData): string {
 
   <h2>Petak Lahan</h2>
   ${data.plots.length ? table(['Nama', 'Luas', 'Catatan'], plotRows) : '<div class="empty">Belum ada petak lahan.</div>'}
+
+  ${plotProfitRows.length ? `<h2>Laba per Petak</h2>
+  ${table(['Petak', 'Hasil GKG', 'Pendapatan*', 'Biaya*', 'Zakat', 'Laba'], plotProfitRows)}
+  <div class="sub">* Termasuk taksiran gabah yang belum terjual dan bagian dari catatan tanpa petak (biaya dan panen dibagi menurut luas, penjualan menurut sisa gabah).</div>` : ''}
 
   <h2>Jurnal Kegiatan Tani</h2>
   ${data.activities.length ? table(['Tanggal', 'Jenis', 'Kegiatan', 'Catatan'], activityRows) : '<div class="empty">Belum ada kegiatan tercatat.</div>'}

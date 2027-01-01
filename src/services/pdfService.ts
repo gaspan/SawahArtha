@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import { type SQLiteDatabase } from 'expo-sqlite';
 import { buildReportHtml, type PdfReportData } from '../utils/pdfHtml';
 import { getZakatSummary, resolveRefPrice, resolveValuationPrice } from '../utils/zakat';
+import { computePlotProfits } from '../utils/plotProfit';
 import { toLocalDateString } from '../utils/dateUtil';
 
 export async function buildPdfReport(
@@ -24,7 +25,8 @@ export async function buildPdfReport(
     category: string;
     amount: number;
     date: string;
-  }>('SELECT title, category, amount, date FROM expenses WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
+    plot_id: number | null;
+  }>('SELECT title, category, amount, date, plot_id FROM expenses WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
 
   const income = await db.getAllAsync<{
     date: string;
@@ -37,6 +39,7 @@ export async function buildPdfReport(
     gross_weight: number | null;
     share_percent: number | null;
     owner_share_weight: number | null;
+    plot_id: number | null;
   }>(
     `SELECT
       date,
@@ -48,7 +51,8 @@ export async function buildPdfReport(
       COALESCE(grain_unit, 'gkp') AS grain_unit,
       COALESCE(gross_weight, gkp_weight) AS gross_weight,
       COALESCE(share_percent, 100) AS share_percent,
-      COALESCE(owner_share_weight, 0) AS owner_share_weight
+      COALESCE(owner_share_weight, 0) AS owner_share_weight,
+      plot_id
     FROM income WHERE season_code = ? ORDER BY date ASC`,
     [seasonCode]
   );
@@ -59,7 +63,8 @@ export async function buildPdfReport(
     total_revenue: number;
     buyer_name: string | null;
     date: string;
-  }>('SELECT gkg_sold, price_per_kg, total_revenue, buyer_name, date FROM sales WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
+    plot_id: number | null;
+  }>('SELECT gkg_sold, price_per_kg, total_revenue, buyer_name, date, plot_id FROM sales WHERE season_code = ? ORDER BY date ASC', [seasonCode]);
 
   const budgets = await db.getAllAsync<{
     category: string;
@@ -75,10 +80,11 @@ export async function buildPdfReport(
   }>('SELECT type, counterparty, amount, paid_amount, due_date FROM debts WHERE season_code = ?', [seasonCode]);
 
   const plots = await db.getAllAsync<{
+    id: number;
     name: string;
     land_size_m2: number;
     note: string | null;
-  }>('SELECT name, land_size_m2, note FROM plots WHERE season_code = ?', [seasonCode]);
+  }>('SELECT id, name, land_size_m2, note FROM plots WHERE season_code = ?', [seasonCode]);
 
   const activities = await db.getAllAsync<{
     activity_type: string;
@@ -153,6 +159,14 @@ export async function buildPdfReport(
       landSizeM2: p.land_size_m2,
       note: p.note,
     })),
+    plotProfits: computePlotProfits({
+      plots,
+      expenses,
+      harvests: income,
+      sales,
+      refPrice: refPricePerKg,
+      zakatRp,
+    }).plots,
     activities: activities.map((a) => ({
       activityType: a.activity_type,
       title: a.title,

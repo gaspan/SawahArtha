@@ -46,6 +46,8 @@ import BudgetLogModal from '../../src/components/BudgetLogModal';
 import CashPositionCard from '../../src/components/CashPositionCard';
 import { useDebts } from '../../src/hooks/useDebts';
 import PlotCard from '../../src/components/PlotCard';
+import PlotProfitCard from '../../src/components/PlotProfitCard';
+import { computePlotProfits } from '../../src/utils/plotProfit';
 import PlotModal from '../../src/components/PlotModal';
 import { usePlots } from '../../src/hooks/usePlots';
 import type { Plot } from '../../src/database/plotService';
@@ -113,6 +115,18 @@ export default function DashboardScreen() {
   const hpp = totalGKG > 0 ? totalExpenses / totalGKG : 0;
 
   const { plots, addPlot, updatePlot, deletePlot, refreshPlots } = usePlots();
+  const plotProfits = useMemo(
+    () =>
+      computePlotProfits({
+        plots,
+        expenses,
+        harvests: incomeRecords,
+        sales,
+        refPrice,
+        zakatRp: zakatSummary.zakatRp,
+      }),
+    [plots, expenses, incomeRecords, sales, refPrice, zakatSummary.zakatRp]
+  );
   const [plotModalVisible, setPlotModalVisible] = useState(false);
   const [editingPlot, setEditingPlot] = useState<Plot | null>(null);
   const [weatherAlerts, setWeatherAlerts] = useState<WeatherAlertItem[]>([]);
@@ -180,9 +194,9 @@ export default function DashboardScreen() {
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([refreshExpenses(), refreshIncome(), refreshSales(), refreshMetrics(), refreshBudgets(), refreshDebts()]);
+    await Promise.all([refreshExpenses(), refreshIncome(), refreshSales(), refreshMetrics(), refreshBudgets(), refreshDebts(), refreshPlots()]);
     setRefreshing(false);
-  }, [refreshExpenses, refreshIncome, refreshSales, refreshMetrics, refreshBudgets, refreshDebts]);
+  }, [refreshExpenses, refreshIncome, refreshSales, refreshMetrics, refreshBudgets, refreshDebts, refreshPlots]);
 
   const handleNewSeason = async (seasonCode: string, landSizeM2: number) => {
     try {
@@ -329,6 +343,8 @@ export default function DashboardScreen() {
               onEditPlot={(p) => { setEditingPlot(p); setPlotModalVisible(true); }}
               onDeletePlot={(p) => deletePlot(p.id)}
             />
+
+            <PlotProfitCard report={plotProfits} landSizeM2={landSizeM2} />
 
             {/* KPI Metrics */}
             <KpiMetrics
