@@ -8,9 +8,11 @@ import { useThemedStyles } from '../context/ThemeContext';
 import { RECHECK_DAYS, type Complaint, type ComplaintInput, type ComplaintStatus } from '../database/complaintService';
 import type { Planting } from '../database/plantingService';
 import type { Plot } from '../database/plotService';
+import { useBrands } from '../hooks/useBrands';
 import type { useComplaints } from '../hooks/useComplaints';
 import { addDays, formatDate, toLocalDateString } from '../utils/dateUtil';
 import { findProblem, type PaddyProblem } from '../utils/paddyProblems';
+import BrandTab from './BrandTab';
 import ComplaintDetail, { type FollowUp } from './ComplaintDetail';
 import ComplaintForm from './ComplaintForm';
 
@@ -39,6 +41,8 @@ export default function ComplaintTab({
   const styles = useThemedStyles(makeStyles);
   const { complaints, saveComplaint, updateComplaint, deleteComplaint } = data;
   const [form, setForm] = useState<{ complaint?: Complaint } | null>(null);
+  const brandData = useBrands();
+  const [brandView, setBrandView] = useState<{ target?: string } | null>(null);
   const open = complaints.find((c) => c.id === openId);
   const plotName = (c: Complaint) => plots.find((p) => p.id === c.plot_id)?.name;
 
@@ -89,6 +93,22 @@ export default function ComplaintTab({
     ]);
   };
 
+  const showBrands = (next: { target?: string } | null) => {
+    setBrandView(next);
+    scrollToTop();
+  };
+
+  if (brandView) {
+    return (
+      <BrandTab
+        data={brandData}
+        presetTarget={brandView.target}
+        onBack={() => showBrands(null)}
+        scrollToTop={scrollToTop}
+      />
+    );
+  }
+
   if (form) {
     return (
       <ComplaintForm
@@ -109,6 +129,8 @@ export default function ComplaintTab({
         plotName={plotName(open)}
         plantings={plantings}
         remindersOn={remindersOn}
+        brands={brandData.brands}
+        onAddBrand={(target) => showBrands({ target })}
         onBack={() => show({ id: null })}
         onEdit={() => show({ form: { complaint: open } })}
         onDelete={() => handleDelete(open)}
@@ -127,6 +149,10 @@ export default function ComplaintTab({
     <View>
       <TouchableOpacity style={styles.add} onPress={() => show({ form: {} })} activeOpacity={0.7} accessibilityRole="button">
         <Text style={styles.addText}>+ Buat Keluhan</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.brands} onPress={() => showBrands({})} activeOpacity={0.7} accessibilityRole="button">
+        <Text style={styles.addText}>🧴 Merek saya ({brandData.brands.length})</Text>
+        <Text style={styles.meta}>›</Text>
       </TouchableOpacity>
       {complaints.length === 0 && (
         <View style={styles.empty}>
@@ -172,6 +198,16 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
       borderWidth: 1,
       borderStyle: 'dashed',
       borderColor: colors.primary,
+      marginBottom: SPACING.md,
+    },
+    brands: {
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: SPACING.md,
+      backgroundColor: colors.surface,
+      borderRadius: BORDER_RADIUS.md,
       marginBottom: SPACING.md,
     },
     addText: { fontSize: fs.sm, fontWeight: FONT_WEIGHT.semibold, color: colors.primaryDark },
