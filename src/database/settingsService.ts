@@ -17,6 +17,7 @@ export const SETTING_KEYS = {
   autoBackupEnabled: 'auto_backup_enabled', // '1' | '0'
   autoCloudEnabled: 'auto_cloud_enabled', // '1' | '0'
   autoBackupState: 'auto_backup_state', // JSON, lihat utils/autoBackup.ts
+  fertilizerPrefs: 'fertilizer_prefs', // JSON, lihat utils/fertilizerPlan.ts
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];

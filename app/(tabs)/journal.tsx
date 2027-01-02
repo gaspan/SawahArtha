@@ -42,7 +42,7 @@ import {
 import { RECHECK_DAYS } from '../../src/database/complaintService';
 import type { Planting, PlantingInput } from '../../src/database/plantingService';
 import { syncScheduledNotifications } from '../../src/services/notificationService';
-import { PLANT_TASK, type ScheduledTask } from '../../src/utils/plantingSchedule';
+import { PLANT_TASK, buildSchedule, type ScheduledTask } from '../../src/utils/plantingSchedule';
 import EditSheet from '../../src/components/EditSheet';
 import PlantingCard from '../../src/components/PlantingCard';
 import PlantingForm from '../../src/components/PlantingForm';
@@ -51,6 +51,7 @@ import DateField from '../../src/components/DateField';
 import PhotoUploader from '../../src/components/PhotoUploader';
 import PhotoTimeline from '../../src/components/PhotoTimeline';
 import ComplaintTab from '../../src/components/ComplaintTab';
+import FertilizerTab from '../../src/components/FertilizerTab';
 import { addDays, formatDate, toLocalDateString } from '../../src/utils/dateUtil';
 
 const MAIN_TABS = [
@@ -64,7 +65,7 @@ export default function JournalScreen() {
   const db = useSQLiteContext();
   const { colors } = useTheme();
   const styles = useThemedStyles(makeStyles);
-  const { selectedSeason } = useSeason();
+  const { selectedSeason, seasons } = useSeason();
   const { activities, isLoading, addActivity, updateActivity, deleteActivity, refreshActivities } = useActivities();
   const { plots, refreshPlots } = usePlots();
   const { plantings, addPlanting, updatePlanting, setTaskSkipped, deletePlanting, refreshPlantings } = usePlantings();
@@ -87,6 +88,7 @@ export default function JournalScreen() {
   const [recordingComplaint, setRecordingComplaint] = useState<number | null>(null);
   const [openComplaint, setOpenComplaint] = useState<number | null>(null);
   const [plantingSheet, setPlantingSheet] = useState<{ planting?: Planting } | null>(null);
+  const [showFertilizer, setShowFertilizer] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
   const [expandedForm, setExpandedForm] = useState(false);
 
@@ -177,6 +179,33 @@ export default function JournalScreen() {
     setExpandedForm(true);
     setMainTab('catat');
     scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  /** Jadwal pupuk di kalender tanam untuk petak ini; yang belum dikerjakan didahulukan. */
+  const findFertilizerTask = (plotId: number | null, key: string) => {
+    const found = plantings
+      .filter((p) => p.plot_id === plotId)
+      .flatMap((planting) => {
+        const task = buildSchedule(planting, activities, toLocalDateString()).find((t) => t.key === key);
+        return task ? [{ planting, task }] : [];
+      });
+    return found.find(({ task }) => task.status !== 'done' && task.status !== 'skipped') ?? found[0];
+  };
+
+  const handleRecordFertilizer = (plotId: number | null, key: string, taskTitle: string, dose: string) => {
+    const scheduled = findFertilizerTask(plotId, key);
+    if (scheduled) {
+      handleRecordTask(scheduled.planting, scheduled.task);
+    } else {
+      closeForm();
+      setType('Pupuk');
+      setTitle(taskTitle);
+      setSelectedPlotId(plotId);
+      setExpandedForm(true);
+      setMainTab('catat');
+      scrollToTop();
+    }
+    setNote(dose);
   };
 
   const handleSavePlanting = async (input: PlantingInput) => {
@@ -524,8 +553,31 @@ export default function JournalScreen() {
           })
         )}
         </>
+        ) : mainTab === 'jadwal' && showFertilizer ? (
+          <FertilizerTab
+            plots={plots}
+            seasonAreaM2={seasons.find((s) => s.season_code === selectedSeason)?.land_size_m2 ?? 0}
+            findTask={(plotId, key) => findFertilizerTask(plotId, key)?.task}
+            onRecord={handleRecordFertilizer}
+            onBack={() => {
+              setShowFertilizer(false);
+              scrollToTop();
+            }}
+          />
         ) : mainTab === 'jadwal' ? (
         <>
+        <TouchableOpacity
+          style={styles.fertilizerLink}
+          onPress={() => {
+            setShowFertilizer(true);
+            scrollToTop();
+          }}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+        >
+          <Text style={styles.addCardText}>🧮 Hitung anjuran pupuk</Text>
+          <Text style={styles.addCardText}>›</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.addCard} onPress={() => setPlantingSheet({})} activeOpacity={0.7}>
           <Text style={styles.addCardText}>+ Buat Jadwal Tanam</Text>
         </TouchableOpacity>
@@ -756,6 +808,16 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../../src/constants/
       borderWidth: 1,
       borderColor: colors.primary,
       borderStyle: 'dashed',
+      marginBottom: SPACING.md,
+    },
+    fertilizerLink: {
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: SPACING.md,
+      backgroundColor: colors.surface,
+      borderRadius: BORDER_RADIUS.md,
       marginBottom: SPACING.md,
     },
     addCardText: {
