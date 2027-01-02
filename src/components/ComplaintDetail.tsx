@@ -7,10 +7,12 @@ import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SPACING, BORDER_RADIUS, FONT_WEIGHT, SHADOW, type ThemeColors } from '../constants/theme';
 import { useThemedStyles } from '../context/ThemeContext';
+import type { Brand } from '../database/brandService';
 import { plantingFor, RECHECK_DAYS, type Complaint } from '../database/complaintService';
 import type { Planting } from '../database/plantingService';
 import { daysBetween, formatDate } from '../utils/dateUtil';
 import {
+  BRAND_TARGETS,
   PADDY_PROBLEMS,
   findProblem,
   matchProblems,
@@ -33,6 +35,8 @@ interface Props {
   plotName?: string;
   plantings: Planting[];
   remindersOn: boolean;
+  brands: Brand[];
+  onAddBrand: (problemKey: string) => void;
   onBack: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -43,7 +47,7 @@ interface Props {
 }
 
 export default function ComplaintDetail({
-  complaint, plotName, plantings, remindersOn, onBack, onEdit, onDelete, onChoose, onRecord, onRecheck, onFinish,
+  complaint, plotName, plantings, remindersOn, brands, onAddBrand, onBack, onEdit, onDelete, onChoose, onRecord, onRecheck, onFinish,
 }: Props) {
   const styles = useThemedStyles(makeStyles);
   const router = useRouter();
@@ -91,7 +95,7 @@ export default function ComplaintDetail({
 
       {chosen ? (
         <>
-          <Advice problem={chosen} />
+          <Advice problem={chosen} brands={brands} onAddBrand={onAddBrand} />
           {!finished && (
             <TouchableOpacity style={styles.back} onPress={() => onChoose(null)} accessibilityRole="button">
               <Text style={styles.link}>Bukan ini? Pilih dugaan lain</Text>
@@ -140,7 +144,7 @@ export default function ComplaintDetail({
             </View>
           )}
           <Text style={styles.hint}>
-            Kekurangan pupuk dan keracunan tanah belum termasuk. Bila daun menguning merata tanpa hama, tanyakan ke penyuluh.
+            Kekurangan pupuk belum termasuk. Bila daun menguning merata tanpa hama, tanyakan ke penyuluh.
           </Text>
         </>
       )}
@@ -167,9 +171,11 @@ export default function ComplaintDetail({
                 <TouchableOpacity style={styles.secondary} onPress={() => onRecord('lain', chosen)} accessibilityRole="button">
                   <Text style={styles.link}>✋ Catat tindakan tanpa obat</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.secondary} onPress={() => onRecord('semprot', chosen)} accessibilityRole="button">
-                  <Text style={styles.link}>🧴 Catat penyemprotan</Text>
-                </TouchableOpacity>
+                {chosen.kind !== 'Gangguan tanah' && (
+                  <TouchableOpacity style={styles.secondary} onPress={() => onRecord('semprot', chosen)} accessibilityRole="button">
+                    <Text style={styles.link}>🧴 Catat penyemprotan</Text>
+                  </TouchableOpacity>
+                )}
                 <TouchableOpacity style={styles.secondary} onPress={() => router.push('/expenses')} accessibilityRole="button">
                   <Text style={styles.link}>💰 Catat biaya di Pengeluaran</Text>
                 </TouchableOpacity>
@@ -188,8 +194,15 @@ export default function ComplaintDetail({
   );
 }
 
-function Advice({ problem }: { problem: PaddyProblem }) {
+interface AdviceProps {
+  problem: PaddyProblem;
+  brands: Brand[];
+  onAddBrand: (problemKey: string) => void;
+}
+
+function Advice({ problem, brands, onAddBrand }: AdviceProps) {
   const styles = useThemedStyles(makeStyles);
+  const ownBrands = brands.filter((b) => b.targets.includes(problem.key));
   return (
     <View style={styles.card}>
       <Text style={styles.section}>1. Pastikan dulu</Text>
@@ -203,7 +216,7 @@ function Advice({ problem }: { problem: PaddyProblem }) {
       <Text style={styles.section}>3. Kapan perlu obat</Text>
       <Text style={styles.item}>{problem.threshold}</Text>
 
-      <Text style={styles.section}>4. Bahan aktif</Text>
+      <Text style={styles.section}>{problem.kind === 'Gangguan tanah' ? '4. Pupuk seng' : '4. Bahan aktif'}</Text>
       {problem.activeIngredients.length > 0 && (
         <>
           <Text style={styles.item}>Pilih salah satu, bukan dicampur:</Text>
@@ -211,7 +224,21 @@ function Advice({ problem }: { problem: PaddyProblem }) {
         </>
       )}
       {problem.chemicalNote && <Text style={styles.item}>{problem.chemicalNote}</Text>}
-      {problem.activeIngredients.length > 0 && (
+      {BRAND_TARGETS.includes(problem) && (
+        <>
+          <Text style={styles.section}>Merek saya</Text>
+          {ownBrands.length === 0 && <Text style={styles.item}>Belum ada merek untuk masalah ini.</Text>}
+          {ownBrands.map((b) => (
+            <Text key={b.id} style={styles.item}>
+              • <Text style={styles.brandName}>{b.name}</Text> ({b.active_ingredient}){b.note ? `. ${b.note}` : ''}
+            </Text>
+          ))}
+          <TouchableOpacity style={styles.smallButton} onPress={() => onAddBrand(problem.key)} accessibilityRole="button">
+            <Text style={styles.link}>+ Tambah merek dari label</Text>
+          </TouchableOpacity>
+        </>
+      )}
+      {(problem.activeIngredients.length > 0 || ownBrands.length > 0) && (
         <Text style={styles.warning}>
           Cocokkan nama bahan aktif di label. Pastikan label mencantumkan padi dan {problem.name.toLowerCase()}, lalu ikuti
           dosis dan jeda sebelum panen di label. Pakai masker dan sarung tangan.
@@ -241,6 +268,7 @@ const makeStyles = (colors: ThemeColors, fs: typeof import('../constants/theme')
     hint: { fontSize: fs.xs, color: colors.textSecondary, lineHeight: 18, marginBottom: SPACING.sm },
     section: { fontSize: fs.sm, fontWeight: FONT_WEIGHT.bold, color: colors.text, marginTop: SPACING.sm, marginBottom: 2 },
     item: { fontSize: fs.sm, color: colors.text, lineHeight: 21, marginBottom: 2 },
+    brandName: { fontWeight: FONT_WEIGHT.semibold },
     note: { fontSize: fs.sm, color: colors.textSecondary, lineHeight: 20, marginTop: SPACING.xs },
     actives: { fontSize: fs.md, fontWeight: FONT_WEIGHT.semibold, color: colors.primaryDark, lineHeight: 24, marginBottom: SPACING.xs },
     warning: {

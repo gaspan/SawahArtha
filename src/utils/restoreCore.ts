@@ -56,6 +56,7 @@ const ROW_TABLES: TableSpec[] = [
     refs: [{ column: 'complaint_id', table: 'complaints', required: true }],
     anchors: ['complaint_id', 'image_uri'],
   },
+  { name: 'pesticide_brands', anchors: ['name', 'active_ingredient'] },
 ];
 
 export const UID_TABLES = ROW_TABLES.map((t) => t.name);
@@ -128,6 +129,9 @@ async function insertRow(
   return res.lastInsertRowId;
 }
 
+/** Boleh terisi pada instalasi baru: log bawaan, dan merek yang tidak terikat musim. */
+const NOT_SEASON_DATA = ['budget_logs', 'pesticide_brands'];
+
 /** Instalasi baru: hanya musim bawaan, belum ada catatan maupun anggaran yang diubah. */
 async function isFreshInstall(db: SQLiteDatabase): Promise<boolean> {
   const count = async (sql: string) =>
@@ -135,7 +139,7 @@ async function isFreshInstall(db: SQLiteDatabase): Promise<boolean> {
   if ((await count('seasons')) > 1) return false;
   if ((await count("budget_logs WHERE action <> 'seed'")) > 0) return false;
   for (const table of UID_TABLES) {
-    if (table !== 'budget_logs' && (await count(table)) > 0) return false;
+    if (!NOT_SEASON_DATA.includes(table) && (await count(table)) > 0) return false;
   }
   return true;
 }

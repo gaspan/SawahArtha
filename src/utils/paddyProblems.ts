@@ -1,9 +1,9 @@
 /**
- * Data hama & penyakit padi beserta penilai gejalanya (murni — unit-testable).
+ * Data hama, penyakit, dan gangguan tanah padi beserta penilai gejalanya (murni — unit-testable).
  *
- * Sumber dan tingkat keyakinan tiap isi ada di docs/data-hama-padi.md. Merek sengaja belum
- * dicantumkan karena izinnya belum dicek. Kekurangan hara dan bercak coklat sempit belum masuk
- * karena cirinya belum punya sumber yang kuat.
+ * Sumber dan tingkat keyakinan tiap isi ada di docs/data-hama-padi.md. Merek tidak
+ * dicantumkan di kode; pengguna mengisinya sendiri (brandService). Kekurangan hara dan bercak coklat sempit
+ * belum masuk karena cirinya belum punya sumber yang kuat.
  */
 
 export const SYMPTOM_GROUPS = [
@@ -43,8 +43,13 @@ export const SYMPTOM_GROUPS = [
     ],
   },
   {
+    title: 'Akar (cabut satu rumpun)',
+    items: [{ key: 'akar_karat', label: 'Akar coklat seperti karat, mudah mengelupas atau busuk' }],
+  },
+  {
     title: 'Hamparan sawah',
     items: [
+      { key: 'tergenang', label: 'Petak terus tergenang, jarang dikeringkan' },
       { key: 'melingkar', label: 'Kering melingkar seperti terbakar' },
       { key: 'rusak_tengah', label: 'Rusak dari tengah petak, pinggir masih utuh' },
       { key: 'bibit_hilang', label: 'Bibit hilang, potongan daun mengambang' },
@@ -62,7 +67,7 @@ export const symptomLabel = (key: string): string => SYMPTOM_LABELS.get(key) ?? 
 
 export interface PaddyProblem {
   key: string;
-  kind: 'Hama' | 'Penyakit';
+  kind: 'Hama' | 'Penyakit' | 'Gangguan tanah';
   name: string;
   /** Bobot gejala: 3 = khas, 2 = mendukung, 1 = umum */
   symptoms: Partial<Record<SymptomKey, 1 | 2 | 3>>;
@@ -214,11 +219,27 @@ export const PADDY_PROBLEMS: PaddyProblem[] = [
     kind: 'Penyakit',
     name: 'Tungro',
     symptoms: { kuning_oranye: 3, kerdil: 2, wereng_daun: 1 },
-    check: 'Bandingkan dengan rumpun sehat: tungro membuat rumpun kerdil dan anakannya sedikit.',
+    check: 'Bandingkan dengan rumpun sehat: tungro membuat rumpun kerdil dan anakannya sedikit. Cabut satu rumpun: bila akarnya coklat seperti karat, lebih mungkin asem-aseman, dan penanganan airnya berlawanan.',
     threshold: 'Segera bertindak bila ada tanaman bergejala dan wereng hijau. Angka pastinya berbeda antar sumber.',
     withoutChemicals: ['Cabut dan buang tanaman sakit.', 'Jangan keringkan petak, supaya wereng hijau tidak menyebar.', 'Musim depan: varietas tahan dan tanam serentak.'],
     activeIngredients: [],
     chemicalNote: 'Tidak ada obat untuk virusnya. Yang dikendalikan adalah wereng hijau sebagai penularnya.',
+  },
+  {
+    key: 'asem_aseman',
+    kind: 'Gangguan tanah',
+    name: 'Asem-aseman',
+    symptoms: { akar_karat: 3, kuning_oranye: 2, kerdil: 2, menguning: 1, tergenang: 1 },
+    check: 'Cabut satu rumpun dan lihat akarnya. Pada asem-aseman akarnya coklat seperti karat, mudah mengelupas, dan sebagian busuk. Bila akarnya sehat dan ada wereng hijau, curigai tungro. Biasanya muncul 2 sampai 4 minggu setelah tanam.',
+    threshold: 'Tidak perlu obat hama atau penyakit, karena penyebabnya keadaan tanah dan air.',
+    withoutChemicals: [
+      'Keringkan petak 2 sampai 3 hari, lalu airi lagi. Setelah itu airi berselang, jangan digenangi terus.',
+      'Perbaiki saluran pembuangan supaya air cepat keluar.',
+      'Tunda urea dan ZA. Menambah urea bisa memperparah.',
+      'Musim depan: tunggu jerami terurai sebelum tanam, dan tanyakan ke penyuluh apakah tanahnya perlu dolomit.',
+    ],
+    activeIngredients: [],
+    chemicalNote: 'Kekurangan seng sering menyertai dan gejalanya mirip. Tanyakan ke penyuluh apakah perlu pupuk seng, lalu ikuti takaran di kemasannya.',
   },
 ];
 
@@ -239,6 +260,13 @@ export const BLOCKED_INGREDIENTS = [
   'streptomisin', 'oksitetrasiklin', 'validamisin', 'kasugamisin',
   'karbofuran', 'etofenproks',
 ];
+
+/** Bahan terlarang yang disebut dalam tulisan label, mis. "alfa-sipermetrin 50 g/l". */
+export const findBlockedIngredient = (text: string): string | undefined =>
+  BLOCKED_INGREDIENTS.find((name) => text.toLowerCase().includes(name));
+
+/** Sasaran yang bisa dipilih untuk merek. Tungro dan gangguan tanah tidak ada obatnya. */
+export const BRAND_TARGETS = PADDY_PROBLEMS.filter((p) => p.key !== 'tungro' && p.kind !== 'Gangguan tanah');
 
 export type MatchLevel = 'kuat' | 'mungkin' | 'lemah';
 

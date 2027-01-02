@@ -66,3 +66,32 @@ describe('matchProblems', () => {
     assert.equal(matchProblems(['serangga_bau', 'gabah_hampa'], null)[0].unusualAge, false);
   });
 });
+
+describe('asem-aseman', () => {
+  it('daun kuning dan kerdil saja: tungro dan asem-aseman sama-sama ditawarkan, keduanya meminta cek akar', () => {
+    const found = matchProblems(['kuning_oranye', 'kerdil'], 20);
+    assert.deepEqual(found.map((m) => m.problem.key).slice(0, 2), ['tungro', 'asem_aseman']);
+    for (const m of found.slice(0, 2)) assert.match(m.problem.check, /akar/);
+  });
+
+  it('akar coklat seperti karat mendahulukan asem-aseman', () => {
+    const [top, next] = matchProblems(['kuning_oranye', 'kerdil', 'akar_karat'], 20);
+    assert.equal(top.problem.key, 'asem_aseman');
+    assert.equal(top.level, 'kuat');
+    assert.notEqual(next?.level, 'kuat');
+  });
+
+  it('ada wereng hijau dan akar tidak berkarat: tungro tetap lebih dulu', () => {
+    assert.equal(keys(['kuning_oranye', 'kerdil', 'wereng_daun'], 20)[0], 'tungro');
+  });
+
+  it('petak tergenang saja belum cukup untuk menduga', () => {
+    assert.deepEqual(keys(['tergenang']), []);
+  });
+
+  it('tidak menyarankan bahan aktif', () => {
+    const problem = PADDY_PROBLEMS.find((p) => p.key === 'asem_aseman');
+    assert.equal(problem?.kind, 'Gangguan tanah');
+    assert.deepEqual(problem?.activeIngredients, []);
+  });
+});

@@ -132,7 +132,8 @@ Tab kelima untuk mencatat kronologi kegiatan di sawah:
 *   **Riwayat Kronologis**: diurutkan dari terbaru, menampilkan badge jenis, label "Hari ini", nama petak, dan catatan, dengan opsi hapus berkonfirmasi.
 
 *   **Kalender Tanam** (sub-tab 🌱 Jadwal): isi tanggal tanam, varietas, umur varietas, dan umur bibit, lalu jadwal pupuk, penyiangan, cek hama, pengeringan, dan perkiraan panen tersusun otomatis. Tombol **Catat** menyimpan kegiatan ke jurnal; **Lewati** menutup jadwal yang tidak dikerjakan. Acuan waktunya tertulis di `src/utils/plantingSchedule.ts`.
-*   **Keluhan** (sub-tab 🩺 Keluhan): foto dan gejala tanaman sakit, lalu maksimal tiga kemungkinan hama atau penyakit beserta cara memastikannya, tindakan tanpa obat, ambang, dan bahan aktif. Bekerja tanpa internet; pengguna yang memilih mana yang cocok. Dosis dan merek tidak ditampilkan. Data di `src/utils/paddyProblems.ts`.
+*   **Keluhan** (sub-tab 🩺 Keluhan): foto dan gejala tanaman sakit, lalu maksimal tiga kemungkinan hama, penyakit, atau gangguan tanah (asem-aseman) beserta cara memastikannya, tindakan tanpa obat, ambang, dan bahan aktif. Bekerja tanpa internet; pengguna yang memilih mana yang cocok. Dosis tidak ditampilkan. Data di `src/utils/paddyProblems.ts`.
+*   **Merek saya** (di sub-tab 🩺 Keluhan): daftar merek obat yang diisi pengguna dari label kemasan, lalu muncul pada saran masalah yang cocok. Bahan aktif terlarang ditolak. Datanya hanya ada di database HP dan berkas backup, tidak di kode.
 
 ### 14. Laporan PDF Musim 📄
 Ekspor ringkasan musim siap cetak untuk keperluan koperasi/bank (Settings → Data & Backup → **Laporan PDF Musim**):
